@@ -108,6 +108,9 @@ export function hasAccess(u: Actor, key: string) {
 
 export const hasAnyAccess = (u: Actor, ...keys: string[]) => keys.some((k) => hasAccess(u, k));
 
+// The calendar: Training Excellence (and admins), and everyone in Growth whatever their level, read-only.
+export const seesCalendar = (u: Actor) => u.role === "growth" || hasAnyAccess(u, "te.find", "te.dashboard");
+
 // Portal admin rights only count while working in that portal's view.
 export function ledTeam(u: Actor): Team | null {
   return isTeam(u.role) && (u.team_admin_of ?? []).includes(u.role) ? u.role : null;

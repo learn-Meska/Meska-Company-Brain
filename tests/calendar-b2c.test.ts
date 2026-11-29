@@ -45,3 +45,22 @@ describe("calendar B2C cards", () => {
     expect(html).toContain("2 trainings this month");
   });
 });
+
+describe("calendar cards a viewer can't open", () => {
+  it("are shown without a link", () => {
+    const booking = (id: string) => ({ id, date: "2026-11-09", status: "confirmed", finished_at: null, start_time: "10:00:00", end_time: "15:00:00", location: "Cairo", trainers: { full_name: "T" } }) as never;
+    const html = renderToStaticMarkup(
+      createElement(MonthCalendar, {
+        grid: monthGrid("2026-11"),
+        bookings: [booking("mine"), booking("other")],
+        href: (b) => (b.id === "mine" ? "/bookings/mine" : null),
+        title: (b) => `Training ${b.id}`,
+        qs: (m: string) => `/calendar?m=${m}`,
+        path: "/calendar",
+      }),
+    );
+    expect(html).toContain('href="/bookings/mine"');
+    expect(html).not.toContain("/bookings/other");
+    expect(html).toContain("Training other");
+  });
+});
