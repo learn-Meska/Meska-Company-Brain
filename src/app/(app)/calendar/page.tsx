@@ -1,14 +1,17 @@
 import { B2C_CARD_SELECT, MonthCalendar, monthGrid, type B2CCard } from "@/components/month-calendar";
 import { ParamSelect } from "@/components/calendar-filters";
-import { can, requireAccess } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { can, requireUser } from "@/lib/auth";
 import { db } from "@/lib/supabase";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 import { todayISO } from "@/lib/format";
 import { growthOwnerIds } from "@/lib/team-people";
+import { seesCalendar } from "@/lib/team-access";
 import { isSegment, SEGMENT_LABEL, SEGMENTS, segmentOf, type Segment } from "@/lib/segment";
 
 export default async function CalendarPage({ searchParams }: PageProps<"/calendar">) {
-  const me = await requireAccess("te.find", "te.dashboard");
+  const me = await requireUser();
+  if (!seesCalendar(me)) redirect("/");
   const { m, trainer, segment } = await searchParams;
   const seg: Segment | "" = isSegment(segment) ? segment : "";
   const grid = monthGrid(m);
@@ -21,10 +24,9 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
     .order("start_time");
   const picked = typeof trainer === "string" && trainer ? trainer : "";
   if (picked) q = q.eq("trainer_id", picked);
-  // Growth sees the trainings it can open in its bookings list: its own, a team leader's members', or all
-  // for the portal admin. Everyone else sees every training.
+  // Everyone who gets here sees every training. Growth only opens the ones in its bookings list: its own, a team
+  // leader's members', or all for the portal admin (null); the other cards are not links.
   const owners = await growthOwnerIds(me);
-  if (owners) q = q.in("created_by", owners);
   // With one trainer picked, admins and booking managers see the days they marked available that still have a
   // free slot (today onwards). Growth only sees booked dates.
   const showFree = !!picked && can(me, "te.find");
@@ -32,10 +34,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const to = grid.to;
   const [{ data }, { data: trainers }, { data: avail }, { data: locks }] = await Promise.all([
     q,
-    // scoped Growth logins only get the trainers on their own trainings in the filter
-    owners
-      ? db().from("bookings").select("trainer_id, trainers(id, full_name)").in("created_by", owners).not("trainer_id", "is", null).in("status", ["awaiting_trainer", "confirmed"]).limit(1000)
-      : db().from("trainers").select("id, full_name").order("full_name"),
+    db().from("trainers").select("id, full_name").order("full_name"),
     showFree ? db().from("availability").select("date, slot").eq("trainer_id", picked).gte("date", from).lte("date", to) : Promise.resolve({ data: [] }),
     showFree ? db().from("booking_locks").select("date, slot").eq("trainer_id", picked).gte("date", from).lte("date", to) : Promise.resolve({ data: [] }),
   ]);
@@ -46,9 +45,9 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const segmentOfDeal = new Map(((deals ?? []) as { id: string; segment: string | null }[]).map((d) => [d.id, d.segment]));
   const segmentFor = (b: BookingRow) => segmentOf(b.deal_id ? segmentOfDeal.get(b.deal_id) : null);
   const shown = seg ? rows.filter((b) => segmentFor(b) === seg) : rows;
-  // B2C sessions uploaded by admins on /admin/b2c. They have no Growth owner, so scoped Growth logins don't see them.
+  // B2C sessions uploaded by admins on /admin/b2c.
   let sessions: B2CCard[] = [];
-  if (seg !== "b2b" && !owners) {
+  if (seg !== "b2b") {
     let sq = db().from("b2c_sessions").select(B2C_CARD_SELECT).gte("date", grid.from).lte("date", grid.to).neq("status", "cancelled").order("start_time");
     if (picked) sq = sq.eq("trainer_id", picked);
     const { data: b2c, error: b2cErr } = await sq;
@@ -60,9 +59,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   for (const a of (avail ?? []) as { date: string; slot: string }[]) {
     if (!taken.has(`${a.date}|${a.slot}`)) available.set(a.date, [...(available.get(a.date) ?? []), a.slot].sort().reverse());
   }
-  const trainerOptions = owners
-    ? [...new Map(((trainers ?? []) as unknown as { trainers: { id: string; full_name: string } | null }[]).filter((r) => r.trainers).map((r) => [r.trainers!.id, r.trainers!])).values()].sort((a, b) => a.full_name.localeCompare(b.full_name))
-    : ((trainers ?? []) as { id: string; full_name: string }[]);
+  const trainerOptions = (trainers ?? []) as { id: string; full_name: string }[];
   // the filters kept when the month, trainer or deal type changes
   const params: Record<string, string> = { m: grid.month, ...(picked ? { trainer: picked } : {}), ...(seg ? { segment: seg } : {}) };
   const qs = (mo: string) => `/calendar?m=${mo}${picked ? `&trainer=${encodeURIComponent(picked)}` : ""}${seg ? `&segment=${seg}` : ""}`;
@@ -71,7 +68,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       grid={grid}
       bookings={shown}
       tag={(b) => SEGMENT_LABEL[segmentFor(b)]}
-      href={(b) => `/bookings/${b.id}`}
+      href={(b) => (!owners || (b.created_by && owners.includes(b.created_by)) ? `/bookings/${b.id}` : null)}
       title={(b) => `${b.program_name} - Day ${b.day_number}`}
       qs={qs}
       available={showFree ? available : undefined}

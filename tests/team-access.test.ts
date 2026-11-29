@@ -13,6 +13,7 @@ import {
   ledTeam,
   memberChangeError,
   portalOf,
+  seesCalendar,
   TEAMS,
   withoutTeam,
   withPortalAccess,
@@ -244,5 +245,20 @@ describe("three layers: portal admin, team leader, member", () => {
     expect(approvesContentOf(cl, { id: "y", reports_to: { content: "someone-else" } })).toBe(false);
     const ca = { id: "ca", role: "content", real_role: "content", team_admin_of: ["content"], permissions: [] };
     expect(approvesContentOf(ca, { id: "y", reports_to: { content: "someone-else" } })).toBe(true);
+  });
+});
+
+describe("calendar", () => {
+  const member = (role: string, permissions: string[] = []) => ({ id: "x", role, real_role: role, team_admin_of: [], permissions });
+  it("is open to everyone in Growth, with no access ticked", () => {
+    expect(seesCalendar(member("growth"))).toBe(true);
+    expect(seesCalendar(growthLead)).toBe(true);
+  });
+  it("still needs an access in Training Excellence, and stays closed to content and trainers", () => {
+    expect(seesCalendar(member("approver"))).toBe(false);
+    expect(seesCalendar(member("approver", ["te.find"]))).toBe(true);
+    expect(seesCalendar(companyAdmin)).toBe(true);
+    expect(seesCalendar(member("content", ["content.view"]))).toBe(false);
+    expect(seesCalendar(member("trainer"))).toBe(false);
   });
 });
