@@ -29,6 +29,7 @@ export const ACCESS: Record<Team, AccessDef[]> = {
   ],
   growth: [
     { key: "growth.new_deal", label: "Send new deals", hint: "Use New deal, and edit or cancel their own requests" },
+    { key: "growth.edit", label: "Edit Growth trainings", hint: "Change the date, time and location of trainings other Growth members created, even confirmed ones" },
     { key: "growth.deal_value", label: "See deal value", hint: "Value and training outline on deals" },
     { key: "growth.emails", label: "Get emails", hint: "Emails about trainings they're on" },
   ],

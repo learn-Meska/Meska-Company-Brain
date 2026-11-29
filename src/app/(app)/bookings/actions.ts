@@ -17,7 +17,7 @@ import { audit, BOOKING_SELECT, bookingRows, notify, stepFor, trainerRecipient, 
 import { trainingTeam } from "@/lib/team";
 import { deliveryOpen, ENGAGEMENT_LABEL, readDeliveryReport, type DeliveryInput } from "@/lib/delivery";
 import { FEEDBACK_SOURCE_LABEL, FEEDBACK_TEAM_LABEL, mayDeleteFeedback, RATING_LABEL, readTeamFeedback, seesTeamFeedback } from "@/lib/team-feedback";
-import { seesDealOf } from "@/lib/team-people";
+import { editsGrowthTraining, seesDealOf } from "@/lib/team-people";
 import { settleChangeRequests } from "@/lib/change-requests";
 import { deliveryAnyTime } from "@/lib/feedback-mode";
 import {
@@ -424,11 +424,13 @@ ${changes.map((c) => `<tr><td style="padding:8px 12px;border-top:1px solid #E1E7
 }
 
 // Training Excellence with the access can change (or cancel) any active training; Growth with "Send new deals"
-// only their own requests until the trainer confirms.
+// only their own requests until the trainer confirms. "Edit Growth trainings" also edits (never cancels) any active
+// training a Growth member created, confirmed ones included.
 const GROWTH_EDITABLE = ["needs_trainer", "awaiting_trainer"];
-function mayChange(me: CurrentUser, b: BookingRow, access: "te.edit" | "te.cancel") {
+async function mayChange(me: CurrentUser, b: BookingRow, access: "te.edit" | "te.cancel") {
   if (can(me, access)) return true;
-  return can(me, "growth.new_deal") && GROWTH_EDITABLE.includes(b.status) && b.created_by === me.id;
+  if (can(me, "growth.new_deal") && GROWTH_EDITABLE.includes(b.status) && b.created_by === me.id) return true;
+  return access === "te.edit" && editsGrowthTraining(me, b);
 }
 
 // The week (Monday to Sunday) around a date, for the availability strip on the edit form.
@@ -470,7 +472,7 @@ function editWhenError(b: BookingRow, input: { date: string; start: string; end:
 export async function editAvailability(bookingId: string, input: { date: string; start: string; end: string }) {
   const me = await requireRole("admin", "approver", "growth");
   const [b] = await loadBookings([bookingId]);
-  if (!b || !mayChange(me, b, "te.edit")) return { error: "Booking not found." };
+  if (!b || !(await mayChange(me, b, "te.edit"))) return { error: "Booking not found." };
   const bad = editWhenError(b, input);
   if (bad) return { error: bad };
   const when = { date: input.date, start: input.start, end: input.end };
@@ -490,7 +492,7 @@ export async function editAvailability(bookingId: string, input: { date: string;
 export async function editTrainerOptions(bookingId: string, input: { date: string; start: string; end: string }) {
   const me = await requireAccess("te.edit");
   const [b] = await loadBookings([bookingId]);
-  if (!b || !mayChange(me, b, "te.edit")) return { error: "Booking not found." };
+  if (!b || !(await mayChange(me, b, "te.edit"))) return { error: "Booking not found." };
   const bad = editWhenError(b, input);
   if (bad) return { error: bad };
   // Same rule as a New deal: availability only (the audience is the participant list).
@@ -532,7 +534,7 @@ export async function editBooking(fd: FormData) {
   const me = await requireRole("admin", "approver", "growth");
   const id = String(fd.get("id"));
   const [b] = await loadBookings([id]);
-  if (!b || !mayChange(me, b, "te.edit")) return { error: "Booking not found." };
+  if (!b || !(await mayChange(me, b, "te.edit"))) return { error: "Booking not found." };
   if (!ACTIVE.includes(b.status)) return { error: "Only active bookings can be edited." };
   // Editing a day changes its date, time and location (and, for older requests without a deal, its content).
   // The program name belongs to the whole training and the day number follows the dates, so neither is typed here.
@@ -762,7 +764,7 @@ export async function cancelBooking(fd: FormData) {
   const id = String(fd.get("id"));
   const reason = String(fd.get("reason") ?? "").replace(/\r\n/g, "\n").trim();
   const [b] = await loadBookings([id]);
-  if (!b || !mayChange(me, b, "te.cancel")) return { error: "Booking not found." };
+  if (!b || !(await mayChange(me, b, "te.cancel"))) return { error: "Booking not found." };
   const r = await cancelDay(me, b, reason);
   if ("error" in r) return r;
   await notifyCancelled(me, [r]);

@@ -61,7 +61,7 @@ vi.mock("@/lib/notify", async (importOriginal) => {
   };
 });
 
-const { assignTrainer, cancelTraining, createAudioUpload, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, respondBooking, submitBrief } = await import("@/app/(app)/bookings/actions");
+const { assignTrainer, cancelBooking, cancelTraining, createAudioUpload, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, respondBooking, submitBrief } = await import("@/app/(app)/bookings/actions");
 const { requestChange, resolveChangeRequest, withdrawChangeRequest } = await import("@/app/(app)/bookings/change-actions");
 const { saveParticipants } = await import("@/app/(app)/bookings/deal-actions");
 
@@ -472,5 +472,40 @@ describe("deleting a training", () => {
     expect(h.fake.tables.notifications.map((n) => n.id)).toEqual(["n2"]);
     expect(h.audits).toEqual(["training_deleted"]);
     expect(h.notified).toEqual([]);
+  });
+});
+
+describe("Edit Growth trainings (growth.edit)", () => {
+  const NEW_DATE = "2099-02-10";
+  const fields = (id: string, over: Record<string, string> = {}) => form({ id, date: NEW_DATE, start: "10:00", end: "15:00", location: "Cairo", ...over });
+  beforeEach(() => {
+    h.fake.tables.app_users = [
+      { id: "growth-1", roles: ["growth"] },
+      { id: "growth-lead", roles: ["growth"] },
+      { id: "admin-1", roles: ["admin"] },
+    ];
+    h.free = [{ id: TRAINER, full_name: "Trainer One" }];
+    h.me = { id: "growth-lead", role: "growth", real_role: "growth", full_name: "Lead", trainer_id: null, team_admin_of: ["growth"] } as typeof h.me;
+  });
+  const lose = () => void (h.me = { ...h.me, team_admin_of: [], permissions: ["growth.new_deal"] } as typeof h.me);
+
+  it("the portal admin moves a confirmed training another member created; the trainer confirms again", async () => {
+    expect(await editBooking(fields(LAST_DAY))).toEqual({ ok: expect.stringMatching(/confirm the new date/) });
+    expect(row(LAST_DAY)).toMatchObject({ date: NEW_DATE, status: "awaiting_trainer", trainer_id: TRAINER });
+  });
+  it("still can't pick the trainer or cancel", async () => {
+    expect(await editBooking(fields(LAST_DAY, { trainer_id: "none" }))).toEqual({ error: expect.stringMatching(/Training Excellence assigns the trainer/) });
+    expect(await cancelBooking(form({ id: LAST_DAY, reason: LONG_REASON }))).toEqual({ error: "Booking not found." });
+    expect(row(LAST_DAY)).toMatchObject({ date: FUTURE, status: "confirmed" });
+  });
+  it("not on trainings an admin created, nor on delivered days", async () => {
+    row(LAST_DAY).created_by = "admin-1";
+    expect(await editBooking(fields(LAST_DAY))).toEqual({ error: "Booking not found." });
+    expect(await editBooking(fields(DONE_DAY))).toEqual({ error: "Booking not found." });
+  });
+  it("not for a member without the access", async () => {
+    lose();
+    expect(await editBooking(fields(LAST_DAY))).toEqual({ error: "Booking not found." });
+    expect(row(LAST_DAY).date).toBe(FUTURE);
   });
 });
