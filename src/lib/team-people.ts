@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./supabase";
-import { leaderOptions, TEAMS, visibleOwners, type Team } from "./team-access";
+import { hasAccess, leaderOptions, TEAMS, visibleOwners, type Team } from "./team-access";
 
 // Reads for the three layers (portal admin, team leader, member). No auth checks here, so never export
 // these from a "use server" file.
@@ -45,4 +45,13 @@ export async function growthOwnerIds(me: { id: string; role: string; real_role: 
 export async function seesDealOf(me: Parameters<typeof growthOwnerIds>[0], createdBy: string | null) {
   const ids = await growthOwnerIds(me);
   return ids === null || (!!createdBy && ids.includes(createdBy));
+}
+
+// "Edit Growth trainings" (growth.edit): trainings a Growth login created, among the ones this login can open.
+// Days already delivered stay as they are. Trainings created by admins or Training Excellence are not included.
+export async function editsGrowthTraining(me: Parameters<typeof growthOwnerIds>[0] & Parameters<typeof hasAccess>[0], b: { created_by: string | null; finished_at: string | null }) {
+  if (me.role !== "growth" || !hasAccess(me, "growth.edit") || !b.created_by || b.finished_at) return false;
+  const { data } = await db().from("app_users").select("roles").eq("id", b.created_by).maybeSingle();
+  if (!((data as { roles: string[] | null } | null)?.roles ?? []).includes("growth")) return false;
+  return seesDealOf(me, b.created_by);
 }

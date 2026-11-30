@@ -12,7 +12,7 @@ import { getSetting } from "@/lib/scoring";
 import { cancelBooking, updateContact } from "../actions";
 import { EditTrainingForm } from "@/components/edit-training-form";
 import { DayPicker } from "@/components/day-picker";
-import { seesDealOf } from "@/lib/team-people";
+import { editsGrowthTraining, seesDealOf } from "@/lib/team-people";
 import { TeamFeedbackCard } from "@/components/team-feedback";
 import { seesTeamFeedback } from "@/lib/team-feedback";
 import { ChangeRequestBanner, ChangeRequestSection } from "@/components/change-requests";
@@ -41,7 +41,8 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
   const days = ((siblings ?? []) as { id: string; day_number: number; date: string; status: string }[]).filter((d) => d.status !== "cancelled");
   const viewer = { role: me.role, canAssign: can(me, "te.assign"), canEdit: can(me, "te.edit"), canCancel: can(me, "te.cancel") };
   const ownRequest = can(me, "growth.new_deal") && b.created_by === me.id;
-  const canChange = ACTIVE_STATUSES.includes(b.status) && (can(me, "te.edit") || (ownRequest && ["needs_trainer", "awaiting_trainer"].includes(b.status)));
+  const editsAny = await editsGrowthTraining(me, b);
+  const canChange = ACTIVE_STATUSES.includes(b.status) && (can(me, "te.edit") || editsAny || (ownRequest && ["needs_trainer", "awaiting_trainer"].includes(b.status)));
   // Growth keeps the Edit training box on a day it can't edit (e.g. confirmed) when the training has other days,
   // so the "Day to edit" dropdown can take it to one it can.
   const showEdit = canChange || (ownRequest && days.length > 1);
@@ -92,7 +93,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
               <DayPicker
                 current={b.id}
                 days={days.map((d) => {
-                  const locked = !can(me, "te.edit") && !["needs_trainer", "awaiting_trainer"].includes(d.status);
+                  const locked = !can(me, "te.edit") && !editsAny && !["needs_trainer", "awaiting_trainer"].includes(d.status);
                   return { id: d.id, label: `Day ${d.day_number} · ${fmtDateShort(d.date)}${locked ? " · confirmed by the trainer" : ""}` };
                 })}
               />
