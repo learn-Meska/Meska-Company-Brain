@@ -2,9 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Form, Submit } from "@/components/form";
 import { TierBadge } from "@/components/profile";
+import { TrainerTier } from "@/components/trainer-tier";
 import { TrainerForm } from "@/components/trainer-form";
 import { requireTrainerManager } from "@/lib/auth";
-import { getTrainerProfiles } from "@/lib/scoring";
+import { getTiers, getTrainerProfiles } from "@/lib/scoring";
 import { fmtDateTime, initials } from "@/lib/format";
 import { CvUploader, PhotoUploader } from "@/components/photo-uploader";
 import { photoUrl } from "@/lib/photos";
@@ -15,7 +16,7 @@ export default async function EditTrainerPage({ params, searchParams }: PageProp
   const me = await requireTrainerManager();
   const { id } = await params;
   const { created, uploadError, invite, inviteFailed } = await searchParams;
-  const [t] = await getTrainerProfiles([id]);
+  const [[t], tiers] = await Promise.all([getTrainerProfiles([id]), getTiers()]);
   if (!t) notFound();
   return (
     <div className="space-y-5">
@@ -51,6 +52,8 @@ export default async function EditTrainerPage({ params, searchParams }: PageProp
         </Form>
       </section>
 
+      <TrainerTier t={t} tiers={tiers} />
+
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="card">
           <h2 className="h2 mb-1">Scores</h2>
@@ -74,7 +77,7 @@ export default async function EditTrainerPage({ params, searchParams }: PageProp
                 <label htmlFor="fixed_total" className="text-sm font-medium">Fixed total score <span className="text-xs font-normal text-faint">· optional</span></label>
                 <input id="fixed_total" name="fixed_total" type="number" min={0} max={100} step="any" defaultValue={t.score_override ?? ""} placeholder="—" className="input w-24 py-1 text-right" />
               </div>
-              <p className="mt-1 text-xs text-muted">Overrides the calculated total ({t.calculated_total}) and sets the tier. Leave empty to use the calculation.</p>
+              <p className="mt-1 text-xs text-muted">Overrides the calculated total ({t.calculated_total}) and sets the tier, unless a tier is chosen above. Leave empty to use the calculation.</p>
             </div>
             <Submit>Save scores</Submit>
           </Form>

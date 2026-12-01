@@ -3,15 +3,17 @@ import { notFound } from "next/navigation";
 import { inviteTrainer } from "@/app/(app)/admin/actions";
 import { Form, Submit } from "@/components/form";
 import { ProfileView } from "@/components/profile";
+import { TrainerTier } from "@/components/trainer-tier";
 import { fmtDateTime } from "@/lib/format";
 import { canManageTrainers, requireAccess } from "@/lib/auth";
-import { getTrainerProfiles } from "@/lib/scoring";
+import { getTiers, getTrainerProfiles } from "@/lib/scoring";
 
 export default async function TrainerPage({ params }: PageProps<"/trainers/[id]">) {
   const me = await requireAccess("te.trainers", "te.find", "te.assign");
   const { id } = await params;
   const [t] = await getTrainerProfiles([id]);
   if (!t) notFound();
+  const tiers = canManageTrainers(me) ? await getTiers() : [];
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -43,6 +45,7 @@ export default async function TrainerPage({ params }: PageProps<"/trainers/[id]"
           )}
         </section>
       )}
+      {canManageTrainers(me) && <TrainerTier t={t} tiers={tiers} />}
       <ProfileView t={t} />
     </div>
   );

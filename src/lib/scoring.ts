@@ -32,6 +32,8 @@ export type TrainerProfile = {
   calculated_total: number;
   score_override: number | null;
   tier: Tier | null;
+  calculated_tier: Tier | null; // what the score alone gives
+  tier_override: string | null; // the tier chosen by hand
   // average = imported scorecard rating (1–5); nps = QR survey Net Promoter Score (−100 to 100)
   feedback: { average: number | null; nps: number | null; npsResponses: number; responses: number; sessions: number; reasons: string[] };
   delivered: number;
@@ -60,13 +62,20 @@ export function tierFor(total: number, tiers: Tier[]) {
   return [...tiers].sort((a, b) => b.min_score - a.min_score).find((t) => total >= t.min_score) ?? null;
 }
 
+// A tier chosen by hand wins over the score; one that was deleted doesn't count.
+export function trainerTier(total: number, override: string | null | undefined, tiers: Tier[]) {
+  const calculated = tierFor(total, tiers);
+  const chosen = override ? (tiers.find((t) => t.id === override) ?? null) : null;
+  return { tier: chosen ?? calculated, calculated_tier: calculated, tier_override: chosen?.id ?? null };
+}
+
 // Builds full profiles (scores, tier, feedback, delivered count) for the given trainers, or all of them.
 export async function getTrainerProfiles(ids?: string[]): Promise<TrainerProfile[]> {
   const sb = db();
   let tq = sb.from("trainers").select("*").order("full_name");
   if (ids) tq = tq.in("id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]);
   const { data: trainersRaw } = await tq;
-  const trainers = (trainersRaw ?? []) as Omit<TrainerProfile, "skills" | "lookups" | "categories" | "total" | "calculated_total" | "tier" | "feedback" | "delivered">[];
+  const trainers = (trainersRaw ?? []) as Omit<TrainerProfile, "skills" | "lookups" | "categories" | "total" | "calculated_total" | "tier" | "calculated_tier" | "feedback" | "delivered">[];
   const tIds = trainers.map((t) => t.id);
   if (!tIds.length) return [];
 
@@ -148,7 +157,7 @@ export async function getTrainerProfiles(ids?: string[]): Promise<TrainerProfile
       total,
       calculated_total: calculated,
       score_override: override,
-      tier: tierFor(total, tiers),
+      ...trainerTier(total, t.tier_override, tiers),
       feedback: {
         average: fbAvg != null ? Math.round(fbAvg * 100) / 100 : null,
         nps: trainerNps,

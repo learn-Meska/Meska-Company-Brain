@@ -90,6 +90,7 @@ export const AUDIT_LABEL: Record<string, string> = {
   booking_created: "Trainer booked",
   training_requested: "Training requested (Growth)",
   trainer_assigned: "Trainer assigned",
+  trainer_tier_set: "Trainer tier set by hand",
   booking_approved: "Booking approved",
   booking_rejected: "Booking rejected",
   booking_confirmed: "Trainer confirmed",

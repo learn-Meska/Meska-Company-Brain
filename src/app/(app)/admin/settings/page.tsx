@@ -142,7 +142,7 @@ export default async function SettingsPage() {
 
           <section className="card">
             <h2 className="h2">Tiers</h2>
-            <p className="mb-3 text-sm text-muted">A trainer gets the highest tier whose minimum score they reach. Tick the audience levels each tier may train.</p>
+            <p className="mb-3 text-sm text-muted">A trainer gets the highest tier whose minimum score they reach, unless a tier is chosen on their profile. Tick the audience levels each tier may train.</p>
             <div className="space-y-2">
               {tiers.map((t) => (
                 <div key={t.id} className="rounded-xl bg-surface2 p-3">

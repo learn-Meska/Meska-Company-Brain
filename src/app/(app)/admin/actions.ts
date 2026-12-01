@@ -516,6 +516,29 @@ export async function saveTrainerScores(fd: FormData) {
   return { ok: "Scores saved. Total and tier are updated." };
 }
 
+// Admins and Training Excellence: set a trainer's tier by hand, or empty to follow the score again.
+export async function setTrainerTier(fd: FormData) {
+  const me = await requireTrainerManager();
+  const id = str(fd, "id");
+  const tier = str(fd, "tier");
+  if (!isUuid(id)) return { error: "Trainer not found." };
+  if (tier && !isUuid(tier)) return { error: "Tier not found." };
+  const [{ data: trainer }, { data: chosen }] = await Promise.all([
+    db().from("trainers").select("full_name, tier_override").eq("id", id).maybeSingle(),
+    tier ? db().from("tiers").select("name").eq("id", tier).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  const t = trainer as { full_name: string; tier_override: string | null } | null;
+  if (!t) return { error: "Trainer not found." };
+  const name = (chosen as { name: string } | null)?.name;
+  if (tier && !name) return { error: "That tier no longer exists. Refresh the page." };
+  if ((t.tier_override ?? "") === tier) return { ok: "Nothing changed." };
+  const { error } = await db().from("trainers").update({ tier_override: tier || null }).eq("id", id);
+  if (error) return failed("setTrainerTier", error);
+  await audit(me.id, "trainer_tier_set", null, { trainer: t.full_name, tier: name ?? "follows the score" });
+  for (const p of ["/trainers", `/trainers/${id}`, `/trainers/${id}/edit`]) revalidatePath(p);
+  return { ok: name ? `${t.full_name} is now ${name}.` : `${t.full_name}'s tier follows the score again.` };
+}
+
 export async function inviteTrainer(fd: FormData) {
   const me = await requireTrainerManager();
   const id = str(fd, "id");
