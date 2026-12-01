@@ -1,16 +1,28 @@
 import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
+import { PhaseBadge, PhaseLine } from "@/components/trainer-phase";
+import { isPhase, phaseLabel } from "@/lib/phase";
 import { TierBadge } from "@/components/profile";
 import { fmtNps } from "@/lib/survey";
 import { canManageTrainers, requireAccess } from "@/lib/auth";
 import { getTrainerProfiles } from "@/lib/scoring";
 
-export default async function TrainersPage() {
+export default async function TrainersPage({ searchParams }: PageProps<"/trainers">) {
   const me = await requireAccess("te.trainers", "te.find", "te.assign");
-  const trainers = (await getTrainerProfiles()).sort((a, b) => b.total - a.total);
+  const { phase } = await searchParams;
+  const picked = isPhase(phase) ? phase : "";
+  const all = (await getTrainerProfiles()).sort((a, b) => b.total - a.total);
+  // Shadowing also lists those who shadow alongside their main phase.
+  const trainers = picked ? all.filter((t) => t.phase === picked || (picked === "shadowing" && t.also_shadowing)) : all;
   return (
     <div className="space-y-6">
-      <PageHeader kicker="People" title={<>Trainers</>} lead={<>{trainers.length} trainers, ranked by total score.</>} actions={<>{canManageTrainers(me) && <Link href="/trainers/new" className="btn">+ New trainer profile</Link>}</>} />
+      <PageHeader kicker="People" title={<>Trainers</>} lead={<>{all.length} trainers, ranked by total score.</>} actions={<>{canManageTrainers(me) && <Link href="/trainers/new" className="btn">+ New trainer profile</Link>}</>} />
+      <PhaseLine trainers={all.filter((t) => t.active)} picked={picked} />
+      {picked && (
+        <p className="text-sm text-muted">
+          Showing {trainers.length} in <b className="text-ink">{phaseLabel(picked)}</b>. <Link href="/trainers" className="text-blue hover:underline">Show all</Link>
+        </p>
+      )}
       <div className="grid gap-3 md:grid-cols-2">
         {trainers.map((t, i) => (
           <Link key={t.id} href={`/trainers/${t.id}`} className="card flex gap-4 transition hover:border-blue">
@@ -19,6 +31,7 @@ export default async function TrainersPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <b className="text-[15px]">{t.full_name}</b>
                 <TierBadge tier={t.tier} />
+                <PhaseBadge phase={t.phase} alsoShadowing={t.also_shadowing} />
                 {!t.active && <span className="badge bg-bad-bg text-bad">Inactive</span>}
                 {!t.user_id && <span className="badge bg-warn-bg text-warn">Not invited</span>}
               </div>

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { can, requireUser } from "@/lib/auth";
 import { db } from "@/lib/supabase";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
-import { todayISO } from "@/lib/format";
+import { isUuid, todayISO } from "@/lib/format";
 import { growthOwnerIds } from "@/lib/team-people";
 import { calendarHref, seesCalendar } from "@/lib/team-access";
 import { isSegment, SEGMENT_LABEL, SEGMENTS, segmentOf, type Segment } from "@/lib/segment";
@@ -22,8 +22,9 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
     .gte("date", grid.from)
     .lte("date", grid.to)
     .order("start_time");
-  const picked = typeof trainer === "string" && trainer ? trainer : "";
-  if (picked) q = q.eq("trainer_id", picked);
+  const picked = typeof trainer === "string" && isUuid(trainer) ? trainer : "";
+  // the days they deliver and the days they shadow
+  if (picked) q = q.or(`trainer_id.eq.${picked},shadower_id.eq.${picked}`);
   // Everyone who gets here sees every training. Growth only opens the ones in its bookings list: its own, a team
   // leader's members', or all for the portal admin (null); Content opens content requests. The other cards are not links (calendarHref).
   const owners = await growthOwnerIds(me);
@@ -74,6 +75,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       available={showFree ? available : undefined}
       path="/calendar"
       params={params}
+      shadowers={new Map(trainerOptions.map((t) => [t.id, t.full_name]))}
       sessions={sessions}
       b2cQr={can(me, "te.dashboard")}
       notice={seg && !shown.length && !sessions.length ? `No ${SEGMENT_LABEL[seg]} trainings in ${grid.first.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}.` : undefined}

@@ -63,7 +63,7 @@ vi.mock("@/lib/notify", async (importOriginal) => {
   };
 });
 
-const { assignTrainer, cancelBooking, cancelTraining, createAudioUpload, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, respondBooking, submitBrief } = await import("@/app/(app)/bookings/actions");
+const { assignTrainer, cancelBooking, cancelTraining, createAudioUpload, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, respondBooking, setShadower, submitBrief } = await import("@/app/(app)/bookings/actions");
 const { requestChange, resolveChangeRequest, withdrawChangeRequest } = await import("@/app/(app)/bookings/change-actions");
 const { saveParticipants } = await import("@/app/(app)/bookings/deal-actions");
 
@@ -129,6 +129,73 @@ describe("assigning a trainer to Growth's request", () => {
       await expect(assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER }])).rejects.toThrow(/REDIRECT/);
     }
     expect(row(NEXT_DAY)).toMatchObject({ status: "needs_trainer", trainer_id: null });
+  });
+});
+
+describe("shadowers", () => {
+  const SHADOW = "33333333-3333-4333-8333-333333333335";
+  const SENIOR = "33333333-3333-4333-8333-333333333336";
+  const pickShadow = (id: string, who: string) => setShadower(form({ id, shadower_id: who }));
+  beforeEach(() => {
+    h.fake.tables.trainers.push(
+      { id: SHADOW, full_name: "Shadow One", email: "shadow@example.com", user_id: null, active: true, phase: "shadowing", also_shadowing: false },
+      { id: SENIOR, full_name: "Senior", email: "senior@example.com", user_id: null, active: true, phase: "active", also_shadowing: false },
+    );
+    h.fake.tables.booking_locks = [];
+    for (const d of h.fake.tables.bookings) d.slots = ["morning"];
+  });
+  const needs = () => Object.assign(row(NEXT_DAY) as object, { status: "needs_trainer", trainer_id: null });
+
+  it("is optional: assigning without one leaves the day without a shadower", async () => {
+    needs();
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerId: null }])).toEqual({ ok: expect.stringMatching(/^Assigned/) });
+    expect(row(NEXT_DAY)).toMatchObject({ trainer_id: TRAINER, shadower_id: null });
+  });
+  it("is saved with the trainer, and emailed", async () => {
+    needs();
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerId: SHADOW }])).toEqual({ ok: expect.stringMatching(/^Assigned/) });
+    expect(row(NEXT_DAY)).toMatchObject({ trainer_id: TRAINER, shadower_id: SHADOW });
+    expect(h.notified).toContainEqual({ to: ["shadow@example.com"], title: "You're shadowing: AI in HR — Day 2" });
+    expect(h.audits).toContain("shadower_assigned");
+  });
+  it("refuses someone who isn't shadowing, the trainer, or a booked shadower, and saves nothing", async () => {
+    needs();
+    for (const [trainerId, shadowerId, why] of [[TRAINER, SENIOR, /Shadowing phase/], [SHADOW, SHADOW, /can't also shadow/]] as const)
+      expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId, shadowerId }])).toEqual({ error: expect.stringMatching(why) });
+    h.fake.tables.booking_locks = [{ trainer_id: SHADOW, date: FUTURE, slot: "morning", booking_id: "other" }];
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerId: SHADOW }])).toEqual({ error: expect.stringMatching(/already booked/) });
+    expect(row(NEXT_DAY)).toMatchObject({ status: "needs_trainer", trainer_id: null });
+    expect(h.notified).toEqual([]);
+  });
+  it("can be added, changed for nobody, and is told each time", async () => {
+    expect(await pickShadow(LAST_DAY, SHADOW)).toEqual({ ok: expect.stringMatching(/will shadow/) });
+    expect(await pickShadow(LAST_DAY, "")).toEqual({ ok: expect.stringMatching(/removed/) });
+    expect(row(LAST_DAY)).toMatchObject({ shadower_id: null });
+    expect(h.notified.map((n) => n.title)).toEqual(["You're shadowing: AI in HR — Day 3", "You're no longer shadowing: AI in HR — Day 3"]);
+  });
+  it("someone shadowing alongside their main phase counts too", async () => {
+    h.fake.tables.trainers.find((t) => t.id === SENIOR)!.also_shadowing = true;
+    expect(await pickShadow(LAST_DAY, SENIOR)).toEqual({ ok: expect.stringMatching(/will shadow/) });
+  });
+  it("only Training Excellence and admins choose; delivered days don't change", async () => {
+    expect(await pickShadow(DONE_DAY, SHADOW)).toEqual({ error: expect.stringMatching(/before the training day/) });
+    for (const role of ["growth", "content", "trainer"]) {
+      h.me = { ...h.me, role };
+      await expect(pickShadow(LAST_DAY, SHADOW)).rejects.toThrow(/REDIRECT/);
+    }
+  });
+  it("comes off a day that moves to a time they're booked, and is told", async () => {
+    Object.assign(row(LAST_DAY) as object, { shadower_id: SHADOW });
+    h.fake.tables.booking_locks = [{ trainer_id: SHADOW, date: "2099-03-01", slot: "morning", booking_id: "other" }];
+    h.free = [{ id: TRAINER }];
+    expect(await editBooking(form({ id: LAST_DAY, date: "2099-03-01", start: "10:00", end: "15:00", location: "Cairo" }))).toEqual({ ok: expect.stringMatching(/^Saved/) });
+    expect(row(LAST_DAY)).toMatchObject({ shadower_id: null, trainer_id: TRAINER });
+    expect(h.notified).toContainEqual({ to: ["shadow@example.com"], title: "You're no longer shadowing: AI in HR — Day 3" });
+  });
+  it("is told when the day is cancelled", async () => {
+    Object.assign(row(LAST_DAY) as object, { shadower_id: SHADOW });
+    expect(await cancelBooking(form({ id: LAST_DAY, reason: LONG_REASON }))).toMatchObject({ ok: expect.any(String) });
+    expect(h.notified).toContainEqual({ to: ["shadow@example.com"], title: "Cancelled: AI in HR — Day 3, which you were shadowing" });
   });
 });
 

@@ -82,6 +82,8 @@ export function MonthCalendar({
   notice,
   sessions = [],
   b2cQr = false,
+  shadowers,
+  shadowing,
 }: {
   grid: ReturnType<typeof monthGrid>;
   bookings: BookingRow[];
@@ -104,6 +106,10 @@ export function MonthCalendar({
   sessions?: B2CCard[];
   // show the feedback QR download on upcoming confirmed B2C sessions (booking team, or the trainer's own calendar)
   b2cQr?: boolean;
+  // trainer id -> name, for the "Shadower" line of a day that has one
+  shadowers?: Map<string, string>;
+  // the viewer's own calendar: days they only shadow (labelled, with the trainer's name)
+  shadowing?: Set<string>;
 }) {
   const byDay = new Map<string, BookingRow[]>();
   for (const b of bookings) byDay.set(b.date, [...(byDay.get(b.date) ?? []), b]);
@@ -162,12 +168,14 @@ export function MonthCalendar({
                 <div className="space-y-1.5">
                   {items.map((b) => (
                     <CardShell key={b.id} href={href(b)} className={`block rounded-sm border px-1.5 py-1 text-center text-[10.5px] leading-tight shadow-[1px_2px_3px_rgba(0,0,0,.12)] ${noteFor(b)}`}>
+                      {shadowing?.has(b.id) && <div className="mb-0.5"><span className="rounded-full bg-[#0E7490] px-1.5 py-px text-[9px] font-bold tracking-wide text-white">SHADOWING</span></div>}
                       {tag?.(b) && <div className="mb-0.5"><span className="rounded-full bg-navy px-1.5 py-px text-[9px] font-bold tracking-wide text-white">{tag(b)}</span></div>}
                       <div className="font-semibold">
                         {title(b)}
                         {b.finished_at && <span title="Training delivered"> ✓</span>}
                       </div>
-                      {showTrainer && <div><b>Trainer:</b> {b.trainers?.full_name ?? <i>needs a trainer</i>}</div>}
+                      {(showTrainer || shadowing?.has(b.id)) && <div><b>Trainer:</b> {b.trainers?.full_name ?? <i>needs a trainer</i>}</div>}
+                      {b.shadower_id && !shadowing?.has(b.id) && shadowers?.has(b.shadower_id) && <div><b>Shadower:</b> {shadowers.get(b.shadower_id)}</div>}
                       <div><b>Time:</b> {fmtTime(b.start_time)} - {fmtTime(b.end_time)}</div>
                       <div className="truncate"><b>Location:</b> {b.location ?? ""}</div>
                     </CardShell>

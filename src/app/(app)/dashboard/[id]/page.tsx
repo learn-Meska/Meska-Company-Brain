@@ -19,6 +19,7 @@ import { buildTrainings, CONTENT_LABEL, isDeclined, isLive, STAGE_LABEL, type Cy
 import { getDealInfo } from "@/lib/deal-info";
 import { isAudioPath } from "@/lib/files";
 import { fmtDate, fmtDateTime, fmtTime, isUuid, todayISO } from "@/lib/format";
+import { shadowerNames } from "@/lib/shadowing";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 import { getSetting } from "@/lib/scoring";
 import { db } from "@/lib/supabase";
@@ -43,6 +44,7 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
     days = (rows ?? []) as BookingRow[];
   }
   const ids = days.map((d) => d.id);
+  const shadowers = await shadowerNames(days);
   const [{ data: deal }, { data: contentFiles }, { data: mats }, { data: responses }, { data: requester }, dealInfo, rule, changes] = await Promise.all([
     b.deal_id ? db().from("deals").select("id, company_name, content_guide, content_submitted_at, created_at").eq("id", b.deal_id).maybeSingle() : Promise.resolve({ data: null }),
     b.deal_id ? db().from("deal_content").select("deal_id").eq("deal_id", b.deal_id) : Promise.resolve({ data: [] }),
@@ -157,7 +159,7 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
                 <tr key={d.id}>
                   <td><Link href={`/bookings/${d.id}`} className="font-medium text-blue hover:underline">Day {d.day_number}</Link></td>
                   <td className="whitespace-nowrap text-sm">{fmtDate(d.date, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}<div className="text-xs text-muted">{fmtTime(d.start_time)} – {fmtTime(d.end_time)}</div></td>
-                  <td className="text-sm">{d.trainers?.full_name ?? <span className="text-muted">Not assigned</span>}</td>
+                  <td className="text-sm">{d.trainers?.full_name ?? <span className="text-muted">Not assigned</span>}{d.shadower_id && <div className="text-xs text-muted">Shadower: {shadowers.get(d.shadower_id) ?? "—"}</div>}</td>
                   <td><StatusBadge status={d.status} /></td>
                   <td className="whitespace-nowrap text-sm">{d.finished_at ? fmtDateTime(d.finished_at) : <span className="text-muted">—</span>}</td>
                   <td className="text-sm">{d.brief_submitted_at ? "Added" : <span className="text-muted">—</span>}</td>

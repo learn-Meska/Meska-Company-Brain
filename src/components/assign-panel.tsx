@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { assignTrainer, requestCandidates } from "@/app/(app)/bookings/actions";
 import { sameTimeClash, type TrainerDayStatus } from "@/lib/availability-check";
+import { phaseLabel } from "@/lib/phase";
 import { CalendarIcon } from "@/components/icons";
 
-type Trainer = { id: string; full_name: string; tier: { name: string; color: string } | null; total: number };
-type Day = { id: string; day_number: number; date: string; start: string; end: string; slots: string[]; status: Record<string, TrainerDayStatus> };
+type Trainer = { id: string; full_name: string; tier: { name: string; color: string } | null; total: number; phase: string; canShadow: boolean };
+type Day = { id: string; day_number: number; date: string; start: string; end: string; slots: string[]; status: Record<string, TrainerDayStatus>; shadowerId: string | null };
 type Data = { trainers: Trainer[]; days: Day[] };
 
 const fmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
@@ -37,6 +38,8 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState<{ error?: string; ok?: string } | null>(null);
   const [pick, setPick] = useState<Record<string, string>>({});
+  // the optional shadower per day; a day not touched keeps the one it has
+  const [shadow, setShadow] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
 
   // `version` reloads after an assignment, so the days already handled drop out.
@@ -69,8 +72,18 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
     const other = data.days.find((o) => o.id !== d.id && o.day_number < d.day_number && pick[o.id] === t && sameTimeClash(o, d));
     return other?.day_number ?? null;
   };
+  const shadowOf = (d: Day) => shadow[d.id] ?? d.shadowerId ?? "";
+  // Trainers who may shadow this day: in the Shadowing phase, not booked then, not the day's trainer.
+  const shadowOptions = (d: Day) =>
+    data.trainers.filter((t) => (t.canShadow || t.id === d.shadowerId) && d.status[t.id] !== "booked" && t.id !== pick[d.id]).sort((a, b) => a.full_name.localeCompare(b.full_name));
+  // Nobody can be on two days at the same time, as trainer or shadower.
+  const shadowClash = (d: Day) => {
+    const s = shadowOf(d);
+    return !!s && (s === pick[d.id] || data.days.some((o) => o.id !== d.id && sameTimeClash(o, d) && (pick[o.id] === s || (!!pick[o.id] && shadowOf(o) === s))));
+  };
+  const anyShadower = data.trainers.some((t) => t.canShadow);
   const picked = data.days.filter((d) => pick[d.id]);
-  const blocked = picked.filter((d) => d.status[pick[d.id]] === "booked" || clashWith(d));
+  const blocked = picked.filter((d) => d.status[pick[d.id]] === "booked" || clashWith(d) || shadowClash(d) || d.status[shadowOf(d)] === "booked");
   // Two days at the same date and slot can never share a trainer, so then nobody is "free on every day".
   const daysClash = data.days.some((d, i) => data.days.slice(i + 1).some((o) => sameTimeClash(d, o)));
   const freeEveryDay = daysClash ? [] : data.trainers.filter((t) => data.days.every((d) => d.status[t.id] === "free"));
@@ -83,10 +96,11 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
   function save() {
     setMsg(null);
     start(async () => {
-      const r = await assignTrainer(picked.map((d) => ({ bookingId: d.id, trainerId: pick[d.id] }))).catch(() => ({ error: "That didn't go through. Check your connection and try again." }));
+      const r = await assignTrainer(picked.map((d) => ({ bookingId: d.id, trainerId: pick[d.id], shadowerId: shadowOf(d) || null }))).catch(() => ({ error: "That didn't go through. Check your connection and try again." }));
       setMsg(r);
       if (!r.error) {
         setPick({});
+        setShadow({});
         setVersion((v) => v + 1);
         router.refresh();
       }
@@ -141,7 +155,7 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
                 >
                   <option value="">Select a trainer…</option>
                   {options.map((o) => (
-                    <option key={o.id} value={o.id}>{o.full_name} — {OPTION_NOTE[d.status[o.id]]}</option>
+                    <option key={o.id} value={o.id}>{o.full_name} — {OPTION_NOTE[d.status[o.id]]}{o.phase !== "active" ? ` · ${phaseLabel(o.phase)}` : ""}</option>
                   ))}
                 </select>
                 <StatusNote status={chosen ? d.status[chosen] : null} clashDay={clashWith(d)} />
@@ -150,6 +164,21 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
                     Profile ↗
                   </Link>
                 )}
+                <div className="flex w-full flex-wrap items-center gap-2">
+                  <label className="text-xs text-ds-text" htmlFor={`shadow-${d.id}`}>Shadower (optional)</label>
+                  <select id={`shadow-${d.id}`} className="input w-full py-1.5 sm:w-60" value={shadowOf(d)} disabled={!anyShadower && !d.shadowerId} onChange={(e) => {
+                    setMsg(null);
+                    setShadow((s) => ({ ...s, [d.id]: e.target.value }));
+                  }}>
+                    <option value="">{anyShadower || d.shadowerId ? "No shadower" : "Nobody is in the Shadowing phase"}</option>
+                    {shadowOptions(d).map((o) => (
+                      <option key={o.id} value={o.id}>{o.full_name}</option>
+                    ))}
+                    {/* keeps the choice visible when it stopped fitting, next to why */}
+                    {shadowOf(d) && !shadowOptions(d).some((o) => o.id === shadowOf(d)) && <option value={shadowOf(d)}>{name.get(shadowOf(d))?.full_name ?? "Shadower"}</option>}
+                  </select>
+                  {(shadowClash(d) || d.status[shadowOf(d)] === "booked") && <span className="rounded-full bg-bad-bg px-2.5 py-1 text-xs font-medium text-bad">The shadower is already on a training at this time</span>}
+                </div>
               </div>
             </li>
           );
@@ -162,7 +191,7 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
         </button>
         {blocked.length > 0 && (
           <span className="text-xs text-bad">
-            Change the trainer for {blocked.map((d) => `Day ${d.day_number}`).join(", ")}: they are already booked at that time.
+            Change the choice for {blocked.map((d) => `Day ${d.day_number}`).join(", ")}: the trainer or shadower is already booked at that time.
           </span>
         )}
         {!blocked.length && multi && picked.length > 0 && picked.length < data.days.length && (

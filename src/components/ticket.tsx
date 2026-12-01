@@ -15,6 +15,7 @@ import { bookingFeedback } from "@/lib/feedback";
 import { googleCalendarUrl } from "@/lib/ics";
 import { siteUrl } from "@/lib/email";
 import type { BookingRow } from "@/lib/notify";
+import { shadowerNames } from "@/lib/shadowing";
 import { getDealInfo } from "@/lib/deal-info";
 import { isAudioPath } from "@/lib/files";
 
@@ -97,6 +98,7 @@ export async function Ticket({ b, canUpload, trainerView = false }: { b: Booking
   // the rest of the details
   const details: [string, ReactNode][] = [
     ["Trainer", b.trainers?.full_name ?? "Needs a trainer"],
+    ...(b.shadower_id ? [["Shadower", (await shadowerNames([b])).get(b.shadower_id) ?? "—"] as [string, ReactNode]] : []),
     ["Slots", b.slots.map((s) => SLOT_LABEL[s]).join(" + ")],
     ["Industry", b.industry?.name ?? "—"],
     // requests made before New deals had an audience level, function and skills; new deals only have the industry
