@@ -112,7 +112,7 @@ export type QuestionSummary = {
 };
 
 // Responses sent before the form became editable only have the fixed columns.
-function answersOf(r: ResponseRow): Answer[] {
+export function answersOf(r: ResponseRow): Answer[] {
   if (Array.isArray(r.answers)) return r.answers as Answer[];
   return DEFAULT_FORM.questions.map((q) => ({
     id: q.id,

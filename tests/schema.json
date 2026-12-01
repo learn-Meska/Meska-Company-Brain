@@ -40,7 +40,8 @@
     "contact_mobile",
     "deal_id",
     "delivery_report",
-    "delivery_reminder_sent_at"
+    "delivery_reminder_sent_at",
+    "feedback_emailed_at"
   ],
   "training_change_requests": [
     "id",
@@ -90,7 +91,8 @@
     "delivered",
     "imported_by",
     "imported_at",
-    "feedback_token"
+    "feedback_token",
+    "feedback_emailed_at"
   ],
   "b2c_feedback_responses": [
     "id",
