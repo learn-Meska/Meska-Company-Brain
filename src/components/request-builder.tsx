@@ -26,7 +26,7 @@ import {
 
 type Opt = { id: string; name: string };
 type Day = { key: number; date: string; start: string; end: string; location: string; trainerId: string };
-type TrainerOpt = { id: string; full_name: string; title: string | null };
+type TrainerOpt = { id: string; full_name: string; title: string | null; available: boolean };
 
 const PRESETS = [
   { label: "Morning 10 AM – 3 PM", start: "10:00", end: "15:00" },
@@ -91,7 +91,7 @@ export function RequestBuilder({
 
   const ready = days.every((d) => d.date && d.start && d.end);
   const query = ready ? JSON.stringify(days.map((d) => [d.date, d.start, d.end])) : "";
-  // Booking team: the trainers free on each day. Growth: only whether a trainer is available on each day.
+  // Booking team: every trainer not already booked on each day. Growth: only whether a trainer is available on each day.
   const [options, setOptions] = useState<{ query: string; days: TrainerOpt[][] | null; error: string }>({ query: "", days: null, error: "" });
   const [avail, setAvail] = useState<{ query: string; days: boolean[] | null; sameTrainer: boolean | null; error: string }>({ query: "", days: null, sameTrainer: null, error: "" });
   useEffect(() => {
@@ -99,7 +99,7 @@ export function RequestBuilder({
     let live = true;
     const t = setTimeout(async () => {
       if (canAssign) {
-        const r = await requestTrainerOptions({ days: days.map((d, i) => ({ day_number: i + 1, date: d.date, start: d.start, end: d.end })) }).catch(() => ({ error: "Couldn't load the free trainers. Check your connection." }));
+        const r = await requestTrainerOptions({ days: days.map((d, i) => ({ day_number: i + 1, date: d.date, start: d.start, end: d.end })) }).catch(() => ({ error: "Couldn't load the trainers. Check your connection." }));
         if (!live) return;
         const list = "days" in r && r.days ? r.days : null;
         setOptions({ query, days: list, error: "error" in r ? (r.error ?? "") : "" });
@@ -371,11 +371,11 @@ export function RequestBuilder({
               <div className="mt-3 max-w-md">
                 <label className="label" htmlFor={`t${d.key}`}>Trainer</label>
                 {!ready ? (
-                  <p className="text-xs text-muted">Fill in the date and time to see the available trainers.</p>
+                  <p className="text-xs text-muted">Fill in the date and time to see the trainers.</p>
                 ) : !opts ? (
-                  <p className="text-xs text-muted">{options.query === query && options.error ? options.error : "Finding available trainers…"}</p>
+                  <p className="text-xs text-muted">{options.query === query && options.error ? options.error : "Finding trainers…"}</p>
                 ) : opts[i].length === 0 ? (
-                  <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn">No trainer is free at this time. Try another date or time, or leave the day to assign later.</p>
+                  <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn">Every trainer is already booked at this time. Try another date or time, or leave the day to assign later.</p>
                 ) : (
                   <>
                     <div className="flex items-center gap-2">
@@ -385,13 +385,14 @@ export function RequestBuilder({
                           <option key={t.id} value={t.id}>
                             {t.full_name}
                             {t.title ? ` — ${t.title}` : ""}
+                            {t.available ? "" : " (availability not added)"}
                           </option>
                         ))}
                       </select>
                       {d.trainerId && <ProfileLink id={d.trainerId} />}
                     </div>
                     <details className="mt-2">
-                      <summary className="cursor-pointer text-xs text-muted">Available trainers ({opts[i].length}) · download profiles</summary>
+                      <summary className="cursor-pointer text-xs text-muted">Trainers not booked ({opts[i].length}) · download profiles</summary>
                       <ul className="mt-1.5 space-y-1">
                         {opts[i].map((t) => (
                           <li key={t.id} className="flex items-center justify-between gap-2 rounded-lg bg-surface2 px-3 py-1.5 text-sm">
@@ -439,7 +440,7 @@ export function RequestBuilder({
               (opts && common.length ? (
                 <>
                   <select className="input w-auto py-1.5" aria-label="Trainer for all days" value={sameId} onChange={(e) => setDays((ds) => ds.map((d) => ({ ...d, trainerId: e.target.value })))}>
-                    <option value="">Choose a trainer free on all days…</option>
+                    <option value="">Choose a trainer not booked on any day…</option>
                     {common.map((t) => (
                       <option key={t.id} value={t.id}>{t.full_name}</option>
                     ))}
@@ -447,7 +448,7 @@ export function RequestBuilder({
                   {sameId && <ProfileLink id={sameId} />}
                 </>
               ) : (
-                <span className="text-xs text-muted">{opts ? "No trainer is free on all these days." : "Fill in the days to see who is free on all of them."}</span>
+                <span className="text-xs text-muted">{opts ? "No trainer is unbooked on all these days." : "Fill in the days to see who isn't booked on any of them."}</span>
               ))}
           </div>
         )}

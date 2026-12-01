@@ -12,9 +12,11 @@ export type SearchInput = {
   industryId: string;
   skillIds: string[];
   excludeBookingId?: string;
+  // Training Excellence picks: also trainers who haven't marked the slot; only those already booked are left out
+  anyAvailability?: boolean;
 };
 
-export type SearchResult = { matches: TrainerProfile[]; slots: string[]; unavailableCount: number };
+export type SearchResult = { matches: TrainerProfile[]; slots: string[]; unavailableCount: number; freeIds?: string[] };
 
 // Trainers who fit the profile filters and, when a date is given, are free in every slot the time touches.
 export async function searchTrainers(q: SearchInput): Promise<SearchResult> {
@@ -34,10 +36,17 @@ export async function searchTrainers(q: SearchInput): Promise<SearchResult> {
   for (const l of (locks ?? []) as { trainer_id: string; slot: string; booking_id: string }[]) {
     if (l.booking_id !== q.excludeBookingId) free.get(l.trainer_id)?.delete(l.slot);
   }
-  const candidates = [...free.entries()].filter(([, s]) => slots.every((x) => s.has(x))).map(([id]) => id);
-  const profiles = await getTrainerProfiles(candidates);
+  const freeIds = [...free.entries()].filter(([, s]) => slots.every((x) => s.has(x))).map(([id]) => id);
+  if (q.anyAvailability) {
+    const booked = new Set(((locks ?? []) as { trainer_id: string; booking_id: string }[]).filter((l) => l.booking_id !== q.excludeBookingId).map((l) => l.trainer_id));
+    const profiles = await getTrainerProfiles();
+    // marked themselves available first, then by score (filterProfiles sorts by score and the sort is stable)
+    const matches = filterProfiles(profiles.filter((t) => !booked.has(t.id)), q).sort((a, b) => Number(freeIds.includes(b.id)) - Number(freeIds.includes(a.id)));
+    return { matches, slots, unavailableCount: profiles.length - matches.length, freeIds };
+  }
+  const profiles = await getTrainerProfiles(freeIds);
   const matches = filterProfiles(profiles, q);
-  return { matches, slots, unavailableCount: profiles.length - matches.length };
+  return { matches, slots, unavailableCount: profiles.length - matches.length, freeIds };
 }
 
 function filterProfiles(profiles: TrainerProfile[], q: SearchInput) {

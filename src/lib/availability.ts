@@ -7,9 +7,9 @@ import { availabilityAnswer, trainerDayStatus, type CheckDay, type TrainerDaySta
 
 // No auth checks here, so never export these from a "use server" file.
 
-// The trainers Training Excellence can assign to a day: active and free in every slot the time touches.
-// For now matching is on time availability only (no industry, audience, function or skill). The assign screen
-// and Growth's yes/no check both use this rule, so "a trainer is available" means the assign screen has someone.
+// The trainers who said they can take a day: active and free in every slot the time touches.
+// For now matching is on time availability only (no industry, audience, function or skill). Growth's yes/no
+// check uses this rule. Training Excellence can also assign a trainer who hasn't marked the slot (never a booked one).
 export async function assignableTrainers(d: CheckDay, excludeBookingId?: string) {
   const r = await searchTrainers({ date: d.date, start: d.start, end: d.end, audienceId: "", functionId: "", industryId: "", skillIds: [], excludeBookingId });
   return r.matches;

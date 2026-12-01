@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   audits: [] as string[],
   // the trainers the availability search finds free
   free: [] as { id: string; full_name?: string }[],
+  // the trainers not booked, whether or not they marked the slot (defaults to the free ones)
+  open: null as { id: string; full_name?: string }[] | null,
 }));
 
 vi.mock("@/lib/supabase", () => ({ db: () => h.fake.client, authClient: async () => ({}) }));
@@ -40,7 +42,7 @@ vi.mock("@/lib/auth", async () => {
   requireTrainer: async () => h.me,
 };
 });
-vi.mock("@/lib/search", () => ({ searchTrainers: async () => ({ matches: h.free, slots: [], unavailableCount: 0 }) }));
+vi.mock("@/lib/search", () => ({ searchTrainers: async (q: { anyAvailability?: boolean }) => ({ matches: q.anyAvailability && h.open ? h.open : h.free, slots: [], unavailableCount: 0, freeIds: h.free.map((t) => t.id) }) }));
 vi.mock("@/lib/scoring", () => ({ getSetting: async (_k: string, fallback: unknown) => fallback }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/notify", async (importOriginal) => {
@@ -102,6 +104,7 @@ beforeEach(() => {
   h.notified = [];
   h.audits = [];
   h.free = [];
+  h.open = null;
 });
 
 const asGrowth = (id = "growth-1") => void (h.me = { id, role: "growth", full_name: "Growth Person", trainer_id: null });
@@ -126,6 +129,30 @@ describe("assigning a trainer to Growth's request", () => {
       await expect(assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER }])).rejects.toThrow(/REDIRECT/);
     }
     expect(row(NEXT_DAY)).toMatchObject({ status: "needs_trainer", trainer_id: null });
+  });
+});
+
+describe("Training Excellence assigns trainers who haven't added their availability", () => {
+  const OTHER = "33333333-3333-4333-8333-333333333334";
+  const fields = (over: Record<string, string>) => form({ id: LAST_DAY, date: FUTURE, start: "10:00", end: "15:00", location: "Cairo", ...over });
+  it("switches a day to a trainer who isn't booked, marked available or not", async () => {
+    h.open = [{ id: OTHER, full_name: "Trainer Two" }];
+    expect(await editBooking(fields({ trainer_id: OTHER }))).toEqual({ ok: expect.stringMatching(/^Saved/) });
+    expect(row(LAST_DAY)).toMatchObject({ trainer_id: OTHER, status: "awaiting_trainer" });
+  });
+  it("still refuses a trainer who is already booked", async () => {
+    h.open = [];
+    expect(await editBooking(fields({ trainer_id: OTHER }))).toEqual({ error: expect.stringMatching(/already booked/) });
+  });
+  it("keeps the trainer when Growth changes only the hours inside the slot they hold", async () => {
+    h.me = { id: "growth-1", role: "growth", full_name: "Growth Person", trainer_id: null };
+    expect(await editBooking(form({ id: NEXT_DAY, date: FUTURE, start: "11:00", end: "15:00", location: "Cairo" }))).toEqual({ ok: expect.stringMatching(/^Saved/) });
+    expect(row(NEXT_DAY)).toMatchObject({ trainer_id: TRAINER });
+  });
+  it("refuses a trainer whose profile isn't active", async () => {
+    h.fake.tables.trainers.push({ id: OTHER, full_name: "Gone", active: false });
+    Object.assign(row(NEXT_DAY) as object, { status: "needs_trainer", trainer_id: null });
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: OTHER }])).toEqual({ error: expect.stringMatching(/isn't active/) });
   });
 });
 
