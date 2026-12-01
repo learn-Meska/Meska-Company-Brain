@@ -18,7 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (u.role === "growth") items.push({ href: "/availability", label: "Check availability" });
     if (u.role === "approver" && has("te.assign") && !has("te.dashboard")) items.push({ href: "/request", label: "Request a training" });
     if (has("te.find")) items.push({ href: "/find", label: "Find a trainer" });
-    // Growth has the calendar (read-only) but no trainer list: it checks availability and follows its own deals.
+    // Growth and Content have the calendar (read-only); Growth has no trainer list: it checks availability and follows its own deals.
     if (seesCalendar(u)) items.push({ href: "/calendar", label: "Calendar" });
     if (u.role === "growth") items.push({ href: "/bookings", label: { all: "All bookings", team: "Team bookings", own: "My bookings" }[dealScope(u)] });
     if (has("te.trainers") || has("te.find") || has("te.assign")) items.push({ href: "/trainers", label: "Trainers" });

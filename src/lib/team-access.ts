@@ -109,8 +109,15 @@ export function hasAccess(u: Actor, key: string) {
 
 export const hasAnyAccess = (u: Actor, ...keys: string[]) => keys.some((k) => hasAccess(u, k));
 
-// The calendar: Training Excellence (and admins), and everyone in Growth whatever their level, read-only.
-export const seesCalendar = (u: Actor) => u.role === "growth" || hasAnyAccess(u, "te.find", "te.dashboard");
+// The calendar: Training Excellence (and admins), and everyone in Growth and Content whatever their level, read-only.
+export const seesCalendar = (u: Actor) => u.role === "growth" || u.role === "content" || hasAnyAccess(u, "te.find", "te.dashboard");
+
+// Where a training's card on the calendar leads, or null when the viewer can only look at it. Content opens its
+// content request; Growth the bookings it can open (`owners`, null = all); Training Excellence and admins any.
+export function calendarHref(u: Actor, b: { id: string; deal_id: string | null; created_by: string | null }, owners: string[] | null) {
+  if (u.role === "content") return b.deal_id && hasAccess(u, "content.view") ? `/content/${b.deal_id}` : null;
+  return !owners || (b.created_by && owners.includes(b.created_by)) ? `/bookings/${b.id}` : null;
+}
 
 // Portal admin rights only count while working in that portal's view.
 export function ledTeam(u: Actor): Team | null {
