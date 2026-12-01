@@ -9,10 +9,12 @@ type TrainingRef = { deal_id: string | null; created_by: string | null };
 // when the Growth editor also holds Training Excellence (or is an admin previewing Growth).
 // Trainers are told separately, because their copy hides the commercial side and any cancellation reason.
 // A requester who was since removed from the team gets nothing.
-export async function trainingTeam(b: TrainingRef, by?: { id: string; role: string } | null) {
+// keepAdmin: a company admin also gets their own change (used when a trainer is assigned, so admins have a record
+// of every assignment, the ones they make included).
+export async function trainingTeam(b: TrainingRef, by?: { id: string; role: string; real_role?: string } | null, opts: { keepAdmin?: boolean } = {}) {
   const [staff, requester] = await Promise.all([usersWithRoles(...(b.deal_id ? ["admin", "approver", "content"] : ["admin", "approver"])), staffById(b.created_by)]);
   // The editor never gets their own change as the requester; as a Training Excellence member they do when they
   // made it from the Growth view.
-  const skip = by && by.role !== "growth" ? by.id : null;
+  const skip = by && by.role !== "growth" && !(opts.keepAdmin && by.real_role === "admin") ? by.id : null;
   return [...staff.filter((u) => u.id !== skip), ...(requester && requester.id !== by?.id ? [requester] : [])];
 }

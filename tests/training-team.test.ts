@@ -23,4 +23,8 @@ describe("trainingTeam", () => {
   it("a change made in the Training Excellence view leaves the editor out", async () => {
     expect(ids(await trainingTeam({ deal_id: "d", created_by: GROWTH.id }, { id: BOTH.id, role: "approver" }))).toEqual(["growth-1", "te-1"]);
   });
+  it("an admin who assigns a trainer gets the email too; a Training Excellence member doesn't", async () => {
+    expect(ids(await trainingTeam({ deal_id: "d", created_by: null }, { id: BOTH.id, role: "admin", real_role: "admin" }, { keepAdmin: true }))).toEqual(["both-1", "te-1"]);
+    expect(ids(await trainingTeam({ deal_id: "d", created_by: null }, { id: BOTH.id, role: "approver", real_role: "approver" }, { keepAdmin: true }))).toEqual(["te-1"]);
+  });
 });
