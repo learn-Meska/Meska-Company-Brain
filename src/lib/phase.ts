@@ -19,5 +19,37 @@ export function phaseAround(p: Phase): { prev: Phase | null; next: Phase | null 
   return { prev: PHASES[i - 1]?.key ?? null, next: PHASES[i + 1]?.key ?? null };
 }
 
-// Who may be picked as a shadower: trainers in the Shadowing phase, or shadowing alongside their main phase.
-export const canShadow = (t: { active: boolean; phase: string; also_shadowing: boolean }) => t.active && (t.phase === "shadowing" || t.also_shadowing);
+type Person = { active: boolean; phase: string; also_shadowing: boolean };
+// Co-facilitator: anyone Active, or in the Co-facilitating phase.
+export const canCofacilitate = (t: Person) => t.active && (t.phase === "active" || t.phase === "co_facilitating");
+// Shadower: anyone Active or in the Shadowing phase, or shadowing alongside their main phase.
+export const canShadow = (t: Person) => t.active && (t.phase === "active" || t.phase === "shadowing" || t.also_shadowing);
+
+// The optional people on a training day besides its trainer.
+export const SUPPORT_ROLES = ["cofacilitator", "shadower"] as const;
+export type SupportRole = (typeof SUPPORT_ROLES)[number];
+export const isSupportRole = (v: unknown): v is SupportRole => SUPPORT_ROLES.some((r) => r === v);
+export const SUPPORT = {
+  cofacilitator: {
+    col: "cofacilitator_id",
+    arg: "cofacilitatorId",
+    label: "Co-facilitator",
+    badge: "Co-facilitating",
+    doing: "co-facilitating",
+    verb: "co-facilitate",
+    role: "you deliver part of it with the trainer.",
+    who: "Trainers who are Active or in the Co-facilitating phase.",
+    fits: canCofacilitate,
+  },
+  shadower: {
+    col: "shadower_id",
+    arg: "shadowerId",
+    label: "Shadower",
+    badge: "Shadowing",
+    doing: "shadowing",
+    verb: "shadow",
+    role: "you attend with the trainer and don't deliver it.",
+    who: "Trainers who are Active, in the Shadowing phase, or also shadowing.",
+    fits: canShadow,
+  },
+} as const;

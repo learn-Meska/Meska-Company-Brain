@@ -9,7 +9,8 @@ import { db } from "@/lib/supabase";
 import { esc, siteUrl } from "@/lib/email";
 import { trainingIcs } from "@/lib/ics";
 import { cairoStart, fmtDate, fmtTime, friendlyError, isUuid, nowTimeCairo, slotsFor, todayISO, trainerTitle } from "@/lib/format";
-import { isBooked, shadowerError, shadowerNames, tellShadower } from "@/lib/shadowing";
+import { isSupportRole, SUPPORT, SUPPORT_ROLES, type SupportRole } from "@/lib/phase";
+import { isBooked, supportError, supportLines, supportNames, supportOf, tellSupport } from "@/lib/support";
 import { assignableTrainers, trainerStatusesFor } from "@/lib/availability";
 import { searchTrainers } from "@/lib/search";
 import { getSetting } from "@/lib/scoring";
@@ -279,7 +280,7 @@ export async function requestCandidates(bookingId: string) {
   const r = await trainerStatusesFor(days.map((d) => ({ id: d.id, date: d.date, start: d.start_time.slice(0, 5), end: d.end_time.slice(0, 5) })));
   return {
     trainers: r.trainers,
-    days: days.map((d, i) => ({ id: d.id, day_number: d.day_number, date: d.date, start: d.start_time, end: d.end_time, slots: r.days[i].slots, status: r.days[i].status, shadowerId: d.shadower_id ?? null })),
+    days: days.map((d, i) => ({ id: d.id, day_number: d.day_number, date: d.date, start: d.start_time, end: d.end_time, slots: r.days[i].slots, status: r.days[i].status, cofacilitatorId: d.cofacilitator_id ?? null, shadowerId: d.shadower_id ?? null })),
   };
 }
 
@@ -288,49 +289,57 @@ async function loadBatch(batchId: string) {
   return (data ?? []) as BookingRow[];
 }
 
-// shadowerId: the optional shadower of the day; null for none, left out to keep the day as it is.
-export async function assignTrainer(assignments: { bookingId: string; trainerId: string; shadowerId?: string | null }[]) {
+// cofacilitatorId, shadowerId: optional; null for none, left out to keep the day as it is.
+type Assignment = { bookingId: string; trainerId: string; cofacilitatorId?: string | null; shadowerId?: string | null };
+const supportUpdate = (a: Assignment | undefined, value: (role: SupportRole) => string | null) =>
+  Object.fromEntries(SUPPORT_ROLES.filter((r) => a?.[SUPPORT[r].arg] !== undefined).map((r) => [SUPPORT[r].col, value(r)]));
+
+export async function assignTrainer(assignments: Assignment[]) {
   const me = await requireAccess("te.assign");
   if (!assignments.length) return { error: "Choose a trainer." };
-  if (!assignments.every((a) => isUuid(a.bookingId) && isUuid(a.trainerId) && (!a.shadowerId || isUuid(a.shadowerId)))) return { error: "Choose a trainer." };
+  if (!assignments.every((a) => isUuid(a.bookingId) && isUuid(a.trainerId) && SUPPORT_ROLES.every((r) => !a[SUPPORT[r].arg] || isUuid(a[SUPPORT[r].arg]!)))) return { error: "Choose a trainer." };
   if (new Set(assignments.map((a) => a.bookingId)).size !== assignments.length) return { error: "Each day can only get one trainer." };
   const targets = await loadBookings(assignments.map((a) => a.bookingId));
   if (targets.some((b) => b.date < todayISO())) return { error: PAST_DATE + " Change the date first." };
   // Any active trainer, available or not; the database still refuses a slot they are already booked in.
   const { data: inactive } = await db().from("trainers").select("id").in("id", [...new Set(assignments.map((a) => a.trainerId))]).eq("active", false);
   if (inactive?.length) return { error: "That trainer's profile isn't active any more. Pick another one." };
-  // The shadower is checked before anything is saved, so a refused one leaves every day as it was.
-  const before = new Map(targets.map((b) => [b.id, b.shadower_id ?? null]));
+  // The co-facilitator and shadower are checked before anything is saved, so a refused one leaves every day as it was.
+  const before = new Map(targets.map((b) => [b.id, b]));
   for (const a of assignments) {
-    const b = targets.find((x) => x.id === a.bookingId);
-    const shadow = a.shadowerId === undefined ? (before.get(a.bookingId) ?? null) : a.shadowerId;
-    if (!b || !shadow) continue;
-    if (shadow === a.trainerId) return { error: `Day ${b.day_number}: the trainer can't also shadow it.` };
-    const bad = shadow === before.get(b.id) ? null : await shadowerError(b, shadow, a.trainerId);
-    if (bad) return { error: `Day ${b.day_number}: ${bad}` };
+    const b = before.get(a.bookingId);
+    if (!b) continue;
+    const next = (r: SupportRole) => (a[SUPPORT[r].arg] === undefined ? supportOf(b, r) : (a[SUPPORT[r].arg] ?? null) || null);
+    for (const r of SUPPORT_ROLES) {
+      const id = next(r);
+      if (!id) continue;
+      const others = [a.trainerId, ...SUPPORT_ROLES.filter((x) => x !== r).map(next)];
+      const bad = id === supportOf(b, r) ? (others.includes(id) ? "One person can't have two roles on the same day." : null) : await supportError(b, r, id, others);
+      if (bad) return { error: `Day ${b.day_number}: ${bad}` };
+    }
   }
   const done: string[] = [];
   for (const a of assignments) {
     // A fresh assignment starts clean: no reminder sent yet and no comment from a previous trainer.
     const { data, error } = await db()
       .from("bookings")
-      .update({ trainer_id: a.trainerId, status: "awaiting_trainer", approver_id: me.id, decided_at: new Date().toISOString(), reminder_sent_at: null, trainer_comment: null, trainer_responded_at: null, ...(a.shadowerId === undefined ? {} : { shadower_id: a.shadowerId || null }) })
+      .update({ trainer_id: a.trainerId, status: "awaiting_trainer", approver_id: me.id, decided_at: new Date().toISOString(), reminder_sent_at: null, trainer_comment: null, trainer_responded_at: null, ...supportUpdate(a, (r) => a[SUPPORT[r].arg] || null) })
       .eq("id", a.bookingId)
       .eq("status", "needs_trainer")
       .select("id");
     if (error || !data?.length) {
       // all-or-nothing: put back the days already assigned in this request
-      for (const id of done) await db().from("bookings").update({ trainer_id: null, status: "needs_trainer", approver_id: null, decided_at: null, ...(assignments.find((x) => x.bookingId === id)?.shadowerId === undefined ? {} : { shadower_id: before.get(id) ?? null }) }).eq("id", id);
+      for (const id of done) await db().from("bookings").update({ trainer_id: null, status: "needs_trainer", approver_id: null, decided_at: null, ...supportUpdate(assignments.find((x) => x.bookingId === id), (r) => (before.get(id) ? supportOf(before.get(id)!, r) : null)) }).eq("id", id);
       return { error: error ? friendlyError(error.message) : "This request was already handled. Refresh the page." };
     }
     done.push(a.bookingId);
   }
   const rows = (await loadBookings(done)).sort((a, b) => a.day_number - b.day_number);
-  const shadowers = await shadowerNames([...rows, ...[...before.values()].map((shadower_id) => ({ shadower_id }))]);
+  const people = await supportNames([...rows, ...before.values()]);
   for (const b of rows) {
     await audit(me.id, "trainer_assigned", b.id, { program: title(b), trainer: b.trainers?.full_name });
     await emailAssignment(b);
-    await shadowerMoved(me.id, b, before.get(b.id) ?? null, shadowers);
+    for (const r of SUPPORT_ROLES) await supportMoved(me.id, b, r, supportOf(before.get(b.id) ?? {}, r), people);
   }
   const names = [...new Set(rows.map((b) => b.trainers?.full_name))].join(", ");
   await notify(await trainingTeam(rows[0], me, { keepAdmin: true }), {
@@ -343,7 +352,7 @@ export async function assignTrainer(assignments: { bookingId: string; trainerId:
       step: "assigned",
       intro: `<b>${esc(me.full_name)}</b> assigned <b>${esc(names)}</b> to <b>${esc(rows[0].program_name)}</b>.`,
       next: [`<b>${esc(names)}</b> was emailed the assignment and asked to confirm. You'll be notified when they confirm or decline.`],
-      rows: rows.map((b) => [`Day ${b.day_number}`, `${esc(when(b))}${b.location ? ` · ${esc(b.location)}` : ""} · ${esc(b.trainers?.full_name ?? "")}${b.shadower_id ? ` · shadowed by ${esc(shadowers.get(b.shadower_id) ?? "")}` : ""}`] as [string, string]),
+      rows: rows.map((b) => [`Day ${b.day_number}`, `${esc(when(b))}${b.location ? ` · ${esc(b.location)}` : ""} · ${esc(b.trainers?.full_name ?? "")}${supportLines(b, people).map(([k, v]) => ` · ${k}: ${esc(v)}`).join("")}`] as [string, string]),
       button: "View the training",
     },
   });
@@ -351,53 +360,55 @@ export async function assignTrainer(assignments: { bookingId: string; trainerId:
   return { ok: rows.length > 1 ? `Assigned ${rows.length} days. The trainer${new Set(rows.map((b) => b.trainer_id)).size > 1 ? "s were" : " was"} emailed to confirm.` : "Assigned. The trainer was emailed to confirm." };
 }
 
-/* ---------- The optional shadower ---------- */
+/* ---------- The optional co-facilitator and shadower ---------- */
 
-// After a day's shadower changed (or stayed while the trainer changed): log it and tell the people concerned.
-async function shadowerMoved(by: string, b: BookingRow, was: string | null, names: Map<string, string>) {
-  const now = b.shadower_id ?? null;
+// After a day's co-facilitator or shadower changed (or stayed while the trainer changed): log it and tell them.
+async function supportMoved(by: string, b: BookingRow, role: SupportRole, was: string | null, names: Map<string, string>) {
+  const now = supportOf(b, role);
   if (was === now) {
-    // the same shadower, now with a trainer
-    if (now) await tellShadower(b, now, "changed");
+    // the same person, now with a trainer
+    if (now) await tellSupport(b, role, now, "changed");
     return;
   }
   if (was) {
-    await audit(by, "shadower_removed", b.id, { program: title(b), shadower: names.get(was) });
-    await tellShadower(b, was, "removed");
+    await audit(by, `${role}_removed`, b.id, { program: title(b), [role]: names.get(was) });
+    await tellSupport(b, role, was, "removed");
   }
   if (now) {
-    await audit(by, "shadower_assigned", b.id, { program: title(b), shadower: names.get(now) });
-    await tellShadower(b, now, "assigned");
+    await audit(by, `${role}_assigned`, b.id, { program: title(b), [role]: names.get(now) });
+    await tellSupport(b, role, now, "assigned");
   }
 }
 
-// Training Excellence chooses, changes or removes the shadower of one day.
-export async function setShadower(fd: FormData) {
+// Training Excellence chooses, changes or removes the co-facilitator or shadower of one day.
+export async function setSupport(fd: FormData) {
   const me = await requireAccess("te.assign");
   const id = String(fd.get("id") ?? "");
-  const next = String(fd.get("shadower_id") ?? "") || null;
-  if (next && !isUuid(next)) return { error: "Choose the shadower again." };
+  const role = fd.get("role");
+  const next = String(fd.get("trainer") ?? "") || null;
+  if (!isSupportRole(role) || (next && !isUuid(next))) return { error: "Choose the person again." };
+  const { col, label, verb } = SUPPORT[role];
   const [b] = await loadBookings([id]);
   if (!b) return { error: "Training not found." };
-  if (!["needs_trainer", "awaiting_trainer", "confirmed"].includes(b.status) || b.finished_at || b.date < todayISO()) return { error: "The shadower can only change before the training day." };
-  const was = b.shadower_id ?? null;
+  if (!["needs_trainer", "awaiting_trainer", "confirmed"].includes(b.status) || b.finished_at || b.date < todayISO()) return { error: `The ${label.toLowerCase()} can only change before the training day.` };
+  const was = supportOf(b, role);
   if (was === next) return { ok: "Nothing changed." };
   if (next) {
-    const bad = await shadowerError(b, next, b.trainer_id);
+    const bad = await supportError(b, role, next, [b.trainer_id, ...SUPPORT_ROLES.filter((x) => x !== role).map((x) => supportOf(b, x))]);
     if (bad) return { error: bad };
   }
-  const names = await shadowerNames([{ shadower_id: was }, { shadower_id: next }]);
+  const names = await supportNames([{ [col]: was }, { [col]: next }]);
   // Only if the day didn't change underneath.
-  let q = db().from("bookings").update({ shadower_id: next }).eq("id", id).eq("status", b.status);
-  q = was ? q.eq("shadower_id", was) : q.is("shadower_id", null);
+  let q = db().from("bookings").update({ [col]: next }).eq("id", id).eq("status", b.status);
+  q = was ? q.eq(col, was) : q.is(col, null);
   const { data, error } = await q.select("id");
   if (error) return { error: friendlyError(error.message) };
   if (!data?.length) return { error: "This training changed in the meantime. Refresh the page and try again." };
-  await shadowerMoved(me.id, { ...b, shadower_id: next }, was, names);
+  await supportMoved(me.id, { ...b, [col]: next }, role, was, names);
   refresh();
   revalidatePath(`/bookings/${id}`);
   revalidatePath("/dashboard", "layout");
-  return { ok: next ? `${names.get(next) ?? "The shadower"} will shadow this day and was emailed.` : "The shadower was removed and told." };
+  return { ok: next ? `${names.get(next) ?? `The ${label.toLowerCase()}`} will ${verb} this day and was emailed.` : `The ${label.toLowerCase()} was removed and told.` };
 }
 
 /* ---------- Assignment email to the trainer ---------- */
@@ -413,7 +424,7 @@ async function emailAssignment(b: BookingRow) {
       heading: "You have a new training to confirm",
       step: "assigned",
       intro: `You have been booked to deliver a training for a client in the <b>${esc(b.industry?.name ?? "")}</b> industry on <b>${esc(fmtDate(b.date))}</b>, ${fmtTime(b.start_time)} – ${fmtTime(b.end_time)}. Please review the details below and <b>confirm that you received this assignment</b> within ${hours} hours.`,
-      rows: [...bookingRows(b, true), ...(b.shadower_id ? [["Shadower", `${esc((await shadowerNames([b])).get(b.shadower_id) ?? "")} attends to learn and doesn't deliver`] as [string, string]] : [])],
+      rows: [...bookingRows(b, true), ...supportLines(b, await supportNames([b])).map(([k, v]) => [k, esc(v)] as [string, string])],
       content: b.content || undefined,
       next: [`Open the training and <b>confirm</b> within ${hours} hours, or decline with a short reason if you can't deliver it.`, "Once you confirm, the team is notified and the training content is shared with you when it's ready."],
       button: "Confirm the assignment",
@@ -659,12 +670,16 @@ export async function editBooking(fd: FormData) {
     }
   }
   const trainerChanged = trainerId !== b.trainer_id;
-  if (trainerId && trainerId === b.shadower_id) return { error: "That trainer shadows this day. Remove them as the shadower first." };
-  // A shadower who is booked at the new date or time comes off the day; they and the team are told.
-  const oldShadower = b.shadower_id ?? null;
-  const dropShadower =
-    !!oldShadower && timeChanged && (await isBooked(oldShadower, { id: b.id, date: next.date, slots: slotsFor(next.start_time, next.end_time) }));
-  const shadowNames = await shadowerNames([b]);
+  const clashRole = trainerId ? SUPPORT_ROLES.find((r) => supportOf(b, r) === trainerId) : undefined;
+  if (clashRole) return { error: `That trainer is the ${SUPPORT[clashRole].label.toLowerCase()} of this day. Remove them from that first.` };
+  // A co-facilitator or shadower who is booked at the new date or time comes off the day; they and the team are told.
+  const dropped: SupportRole[] = [];
+  if (timeChanged)
+    for (const r of SUPPORT_ROLES) {
+      const who = supportOf(b, r);
+      if (who && (await isBooked(who, { id: b.id, date: next.date, slots: slotsFor(next.start_time, next.end_time) }))) dropped.push(r);
+    }
+  const people = await supportNames([b]);
 
   const fields: [string, string, string][] = [
     ["Date", fmtDate(b.date), fmtDate(next.date)],
@@ -679,7 +694,7 @@ export async function editBooking(fd: FormData) {
     newTrainerName = (t as { full_name: string } | null)?.full_name ?? "the new trainer";
   }
   if (trainerChanged) changes.push({ field: "Trainer", from: b.trainers?.full_name ?? "Not assigned", to: newTrainerName ?? "Not assigned (Training Excellence will assign)" });
-  if (dropShadower) changes.push({ field: "Shadower", from: shadowNames.get(oldShadower) ?? "—", to: "None (already booked then)" });
+  for (const r of dropped) changes.push({ field: SUPPORT[r].label, from: people.get(supportOf(b, r) ?? "") ?? "—", to: "None (already booked then)" });
   if (!changes.length) return { ok: "Nothing changed." };
 
   // A new trainer, or a new date or time for a trainer who had confirmed, goes back to the trainer to confirm.
@@ -687,7 +702,7 @@ export async function editBooking(fd: FormData) {
   const now = new Date().toISOString();
   const update = {
     ...next,
-    ...(dropShadower ? { shadower_id: null } : {}),
+    ...Object.fromEntries(dropped.map((r) => [SUPPORT[r].col, null])),
     ...(trainerChanged ? { trainer_id: trainerId, approver_id: trainerId && !growthOnly ? me.id : null } : {}),
     ...(trainerChanged || reconfirm
       ? { status: trainerId ? "awaiting_trainer" : "needs_trainer", decided_at: trainerId ? now : null, reminder_sent_at: null, trainer_comment: null, trainer_responded_at: null }
@@ -716,14 +731,19 @@ export async function editBooking(fd: FormData) {
   const renumbered = fresh.day_number !== b.day_number;
   if (renumbered) changes.push({ field: "Day number", from: `Day ${b.day_number}`, to: `Day ${fresh.day_number} (days follow the dates)` });
 
-  if (dropShadower) {
-    await audit(me.id, "shadower_removed", id, { program: title(b), shadower: shadowNames.get(oldShadower) });
-    await tellShadower(b, oldShadower, "removed");
-  } else if (oldShadower) await tellShadower(fresh, oldShadower, "changed");
+  for (const r of SUPPORT_ROLES) {
+    const who = supportOf(b, r);
+    if (!who) continue;
+    if (!dropped.includes(r)) await tellSupport(fresh, r, who, "changed");
+    else {
+      await audit(me.id, `${r}_removed`, id, { program: title(b), [r]: people.get(who) });
+      await tellSupport(b, r, who, "removed");
+    }
+  }
   // The previous trainer is told they're off it (the invite is withdrawn from their calendar).
   if (trainerChanged && b.trainer_id) await emailTrainerRemoved(b, me.full_name);
   // A new trainer gets the full assignment email; the same trainer gets what changed.
-  const trainerChanges = changes.filter((c) => c.field !== "Trainer" && c.field !== "Shadower");
+  const trainerChanges = changes.filter((c) => c.field !== "Trainer" && !SUPPORT_ROLES.some((r) => SUPPORT[r].label === c.field));
   if (trainerChanged && fresh.trainer_id) await emailAssignment(fresh);
   else if (fresh.trainer_id && trainerChanges.length) {
     const hours = (await getSetting("trainer_response", { hours: 48 })).hours;
@@ -878,7 +898,10 @@ async function cancelDay(me: Canceller, b: BookingRow, reason: string): Promise<
   if (error) return { error: friendlyError(error.message) };
   if (!cancelled?.length) return { error: "This booking changed in the meantime. Refresh the page and try again." };
   await audit(me.id, "booking_cancelled", id, { reason, short_notice: shortNotice, hours_before: Math.round(hoursLeft), program: title(b) });
-  if (b.shadower_id) await tellShadower({ ...b, status: "cancelled" }, b.shadower_id, "cancelled");
+  for (const r of SUPPORT_ROLES) {
+    const who = supportOf(b, r);
+    if (who) await tellSupport({ ...b, status: "cancelled" }, r, who, "cancelled");
+  }
   // The trainer only hears that it was cancelled; the reason goes to the team and the log.
   if (b.trainer_id) {
     await notify([await trainerRecipient(b)], {

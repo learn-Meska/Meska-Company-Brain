@@ -4,9 +4,10 @@ import { Form, Submit } from "@/components/form";
 import { Ticket } from "@/components/ticket";
 import { DealCard } from "@/components/deal-card";
 import { can, canBook, requireRole } from "@/lib/auth";
-import { ShadowerCard } from "@/components/shadower-card";
+import { SupportCard } from "@/components/support-card";
+import { SUPPORT, SUPPORT_ROLES, type SupportRole } from "@/lib/phase";
 import { trainerStatusesFor } from "@/lib/availability";
-import { shadowerNames } from "@/lib/shadowing";
+import { supportNames, supportOf } from "@/lib/support";
 import { AssignPanel } from "@/components/assign-panel";
 import { db } from "@/lib/supabase";
 import { ACTIVE_STATUSES, fmtDate, fmtDateTime, todayISO } from "@/lib/format";
@@ -51,15 +52,21 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
   const showEdit = canChange || (ownRequest && days.length > 1);
   const canCancel = ACTIVE_STATUSES.includes(b.status) && (can(me, "te.cancel") || (ownRequest && ["needs_trainer", "awaiting_trainer"].includes(b.status)));
   const { requested } = await searchParams;
-  // The shadower card: days with a trainer (a day still waiting for one picks it in the assign panel).
-  const canPickShadower = can(me, "te.assign") && ["awaiting_trainer", "confirmed"].includes(b.status) && !b.finished_at && b.date >= todayISO();
-  const statuses = canPickShadower ? await trainerStatusesFor([{ id: b.id, date: b.date, start: b.start_time.slice(0, 5), end: b.end_time.slice(0, 5) }]) : null;
-  const shadowOptions = statuses
-    ? statuses.trainers
-        .filter((t) => t.canShadow && t.id !== b.trainer_id && statuses.days[0].status[t.id] !== "booked")
-        .map((t) => ({ id: t.id, full_name: t.full_name, note: statuses.days[0].status[t.id] === "free" ? "available" : "availability not added" }))
-    : [];
-  const shadowName = b.shadower_id ? ((await shadowerNames([b])).get(b.shadower_id) ?? "Shadower") : null;
+  // Days with a trainer (a day still waiting for one picks them in the assign panel).
+  const canPickSupport = can(me, "te.assign") && ["awaiting_trainer", "confirmed"].includes(b.status) && !b.finished_at && b.date >= todayISO();
+  const [statuses, people] = canPickSupport
+    ? await Promise.all([trainerStatusesFor([{ id: b.id, date: b.date, start: b.start_time.slice(0, 5), end: b.end_time.slice(0, 5) }]), supportNames([b])])
+    : [null, new Map<string, string>()];
+  const onDay = [b.trainer_id, ...SUPPORT_ROLES.map((r) => supportOf(b, r))];
+  const supportRole = (role: SupportRole) => {
+    const id = supportOf(b, role);
+    return {
+      current: id ? { id, name: people.get(id) ?? SUPPORT[role].label } : null,
+      options: (statuses?.trainers ?? [])
+        .filter((t) => t.canSupport[role] && (t.id === id || !onDay.includes(t.id)) && statuses!.days[0].status[t.id] !== "booked")
+        .map((t) => ({ id: t.id, full_name: t.full_name, note: statuses!.days[0].status[t.id] === "free" ? "available" : "availability not added" })),
+    };
+  };
   const showReason = me.role === "admin";
   return (
     <div className="space-y-5">
@@ -78,7 +85,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
       <Ticket b={b} canUpload={me.role === "admin" && b.status !== "cancelled"} />
       {b.deal_id && <DealCard dealId={b.deal_id} bookingId={b.id} showValue={can(me, "te.deal_value") || can(me, "growth.deal_value")} canEditParticipants={can(me, "te.edit") || can(me, "growth.new_deal")} />}
 
-      {canPickShadower && <ShadowerCard bookingId={b.id} current={b.shadower_id && shadowName ? { id: b.shadower_id, name: shadowName } : null} options={shadowOptions} />}
+      {canPickSupport && <SupportCard bookingId={b.id} roles={{ cofacilitator: supportRole("cofacilitator"), shadower: supportRole("shadower") }} />}
 
       <ChangeRequestSection bookingId={b.id} data={changes} viewer={viewer} canChangeItself={canChange || canCancel} />
 

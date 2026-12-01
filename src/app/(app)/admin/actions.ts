@@ -13,6 +13,7 @@ import { sendAccessInvite } from "@/lib/access-invite";
 import { applyCategory, cleanPermissions, dropCategory, isCategory, isLevel, leaderError, leaderOptions, TEAM_LABEL, type Category, type Level } from "@/lib/team-access";
 import { teamPeople } from "@/lib/team-people";
 import { audit } from "@/lib/notify";
+import { supportFilter } from "@/lib/support";
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 // An empty field is "not a number", never 0.
@@ -637,8 +638,8 @@ export async function deleteTrainer(fd: FormData) {
   if (!t) return { error: "Trainer not found." };
   const { count } = await db().from("bookings").select("id", { count: "exact", head: true }).eq("trainer_id", id);
   if (count) return { error: `${t.full_name} has ${count} booking${count > 1 ? "s" : ""}, so the profile can't be deleted. Reassign or remove those bookings first.` };
-  const { count: shadowing } = await db().from("bookings").select("id", { count: "exact", head: true }).eq("shadower_id", id);
-  if (shadowing) return { error: `${t.full_name} is the shadower of ${shadowing} training day${shadowing > 1 ? "s" : ""}, so the profile can't be deleted.` };
+  const { count: shadowing } = await db().from("bookings").select("id", { count: "exact", head: true }).or(supportFilter(id));
+  if (shadowing) return { error: `${t.full_name} is the co-facilitator or shadower of ${shadowing} training day${shadowing > 1 ? "s" : ""}, so the profile can't be deleted.` };
   for (const table of ["trainer_scores", "trainer_lookups", "availability"]) {
     const { error } = await db().from(table).delete().eq("trainer_id", id);
     if (error) return failed(`deleteTrainer ${table}`, error);

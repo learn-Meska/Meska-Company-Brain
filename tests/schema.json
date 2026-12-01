@@ -42,7 +42,8 @@
     "delivery_report",
     "delivery_reminder_sent_at",
     "feedback_emailed_at",
-    "shadower_id"
+    "shadower_id",
+    "cofacilitator_id"
   ],
   "training_change_requests": [
     "id",
