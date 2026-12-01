@@ -1,21 +1,24 @@
 /**
  * Meska: adds every B2B deal from the Meska system to this finance sheet and keeps it up to date.
  *
- * Setup (once): Extensions > Apps Script > + > Script, name it MeskaSync, paste this, save, choose
- * meskaSyncSetup next to Run, press Run and allow access. It then runs every 5 minutes.
+ * It is its own project, apart from the sheet's own script, so neither can affect the other's code or permissions.
+ * Setup (once): script.google.com > New project, paste this over what is there, save, choose meskaSyncSetup next to
+ * Run, press Run and allow access. It then runs every 5 minutes.
  * meskaSyncPreview only writes to the log what would change. meskaSyncStop turns it off.
  *
- * It writes only Month, Corporate, Daily Rate, Number of Days, Total, Category, Last Update Date, Start Date and
- * End Date of rows it added, plus Comments when a training is cancelled or moves. It never deletes a row, never
+ * It writes only Month, Corporate, Daily Rate, Number of Days, Total, Category, Start Date and
+ * End Date of rows it added, plus Comments when a training is cancelled or moves. Last Update Date stays with
+ * the sheet's own script (collection updates). It never deletes a row, never
  * touches rows people added, and rewrites a cell only when that value changes in the system.
  * Columns Y and Z (hidden) hold the row's system id and the last values sent.
  */
 var MESKA_SYNC = {
   URL: 'https://meska-training-center.vercel.app/api/cron/finance-sheet',
   KEY: 'PASTE_KEY_HERE',
+  SHEET: '1TmsC4KhTwidgBJjZYPekFPcL3GbhvF6RETPHbqYbY6A',
   ID_COL: 25, // Y
   SENT_COL: 26, // Z
-  COL: { month: 1, corporate: 2, rate: 3, days: 4, total: 5, category: 6, updated: 10, comments: 12, start: 15, end: 16 },
+  COL: { month: 1, corporate: 2, rate: 3, days: 4, total: 5, category: 6, comments: 12, start: 15, end: 16 },
   LAST_COL: 16,
   PROP: 'meska_sync:',
 };
@@ -41,8 +44,8 @@ function meskaSyncRun() {
 }
 
 function meskaSync_(preview) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var props = PropertiesService.getDocumentProperties();
+  var ss = SpreadsheetApp.openById(MESKA_SYNC.SHEET);
+  var props = PropertiesService.getScriptProperties();
   var res = UrlFetchApp.fetch(MESKA_SYNC.URL, { headers: { Authorization: 'Bearer ' + MESKA_SYNC.KEY }, muteHttpExceptions: true });
   if (res.getResponseCode() !== 200) throw new Error('Meska system answered ' + res.getResponseCode());
   var data = JSON.parse(res.getContentText());
@@ -121,7 +124,6 @@ function meskaSyncUpdate_(at, fields, preview) {
   if (!changed.length) return;
   Logger.log('%s row %s: %s', at.sheet.getName(), at.row, changed.join(', '));
   if (preview) return;
-  if (changed.some(function (f) { return f !== 'sent'; })) at.sheet.getRange(at.row, MESKA_SYNC.COL.updated).setValue(new Date());
   at.sheet.getRange(at.row, MESKA_SYNC.SENT_COL).setValue(JSON.stringify(sent));
 }
 
@@ -133,7 +135,6 @@ function meskaSyncAdd_(ss, r, preview) {
   var fields = meskaSyncFields_(r);
   Object.keys(fields).forEach(function (f) { if (f !== 'comments') meskaSyncCell_(sheet, row, f, fields[f]); });
   sheet.getRange(row, MESKA_SYNC.COL.total).setFormula('=C' + row + '*D' + row);
-  sheet.getRange(row, MESKA_SYNC.COL.updated).setValue(new Date()).setNumberFormat('dd-mmm-yyyy hh:mm');
   sheet.getRange(row, MESKA_SYNC.ID_COL).setValue(r.key);
   sheet.getRange(row, MESKA_SYNC.SENT_COL).setValue(JSON.stringify(fields));
   sheet.hideColumns(MESKA_SYNC.ID_COL, 2);
