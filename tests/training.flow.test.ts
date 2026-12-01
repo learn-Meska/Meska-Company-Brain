@@ -63,7 +63,7 @@ vi.mock("@/lib/notify", async (importOriginal) => {
   };
 });
 
-const { assignTrainer, cancelBooking, cancelTraining, createAudioUpload, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, respondBooking, setShadower, submitBrief } = await import("@/app/(app)/bookings/actions");
+const { assignTrainer, cancelBooking, cancelTraining, createAudioUpload, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, respondBooking, setSupport, submitBrief } = await import("@/app/(app)/bookings/actions");
 const { requestChange, resolveChangeRequest, withdrawChangeRequest } = await import("@/app/(app)/bookings/change-actions");
 const { saveParticipants } = await import("@/app/(app)/bookings/deal-actions");
 
@@ -135,11 +135,11 @@ describe("assigning a trainer to Growth's request", () => {
 describe("shadowers", () => {
   const SHADOW = "33333333-3333-4333-8333-333333333335";
   const SENIOR = "33333333-3333-4333-8333-333333333336";
-  const pickShadow = (id: string, who: string) => setShadower(form({ id, shadower_id: who }));
+  const pickShadow = (id: string, who: string) => setSupport(form({ id, role: "shadower", trainer: who }));
   beforeEach(() => {
     h.fake.tables.trainers.push(
       { id: SHADOW, full_name: "Shadow One", email: "shadow@example.com", user_id: null, active: true, phase: "shadowing", also_shadowing: false },
-      { id: SENIOR, full_name: "Senior", email: "senior@example.com", user_id: null, active: true, phase: "active", also_shadowing: false },
+      { id: SENIOR, full_name: "Senior", email: "senior@example.com", user_id: null, active: true, phase: "upskilling", also_shadowing: false },
     );
     h.fake.tables.booking_locks = [];
     for (const d of h.fake.tables.bookings) d.slots = ["morning"];
@@ -160,7 +160,7 @@ describe("shadowers", () => {
   });
   it("refuses someone who isn't shadowing, the trainer, or a booked shadower, and saves nothing", async () => {
     needs();
-    for (const [trainerId, shadowerId, why] of [[TRAINER, SENIOR, /Shadowing phase/], [SHADOW, SHADOW, /can't also shadow/]] as const)
+    for (const [trainerId, shadowerId, why] of [[TRAINER, SENIOR, /can't be the shadower/], [SHADOW, SHADOW, /two roles/]] as const)
       expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId, shadowerId }])).toEqual({ error: expect.stringMatching(why) });
     h.fake.tables.booking_locks = [{ trainer_id: SHADOW, date: FUTURE, slot: "morning", booking_id: "other" }];
     expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerId: SHADOW }])).toEqual({ error: expect.stringMatching(/already booked/) });
@@ -191,6 +191,24 @@ describe("shadowers", () => {
     expect(await editBooking(form({ id: LAST_DAY, date: "2099-03-01", start: "10:00", end: "15:00", location: "Cairo" }))).toEqual({ ok: expect.stringMatching(/^Saved/) });
     expect(row(LAST_DAY)).toMatchObject({ shadower_id: null, trainer_id: TRAINER });
     expect(h.notified).toContainEqual({ to: ["shadow@example.com"], title: "You're no longer shadowing: AI in HR — Day 3" });
+  });
+  it("an Active trainer can be co-facilitator or shadower, but not both on one day", async () => {
+    Object.assign(h.fake.tables.trainers.find((x) => x.id === SENIOR)!, { phase: "active" });
+    needs();
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, cofacilitatorId: SENIOR, shadowerId: SENIOR }])).toEqual({ error: expect.stringMatching(/two roles/) });
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, cofacilitatorId: SENIOR, shadowerId: SHADOW }])).toEqual({ ok: expect.stringMatching(/^Assigned/) });
+    expect(row(NEXT_DAY)).toMatchObject({ trainer_id: TRAINER, cofacilitator_id: SENIOR, shadower_id: SHADOW });
+    expect(h.notified).toContainEqual({ to: ["senior@example.com"], title: "You're co-facilitating: AI in HR — Day 2" });
+    expect(await pickShadow(LAST_DAY, SENIOR)).toEqual({ ok: expect.stringMatching(/will shadow/) });
+  });
+  it("someone in Shadowing can't co-facilitate, and a co-facilitator is told when removed", async () => {
+    const pick = (trainer: string) => setSupport(form({ id: LAST_DAY, role: "cofacilitator", trainer }));
+    expect(await pick(SHADOW)).toEqual({ error: expect.stringMatching(/can't be the co-facilitator/) });
+    Object.assign(h.fake.tables.trainers.find((x) => x.id === SENIOR)!, { phase: "co_facilitating" });
+    expect(await pick(SENIOR)).toEqual({ ok: expect.stringMatching(/will co-facilitate/) });
+    expect(await pick("")).toEqual({ ok: expect.stringMatching(/removed/) });
+    expect(h.notified.map((n) => n.title)).toEqual(["You're co-facilitating: AI in HR — Day 3", "You're no longer co-facilitating: AI in HR — Day 3"]);
+    expect(await setSupport(form({ id: LAST_DAY, role: "boss", trainer: SENIOR }))).toEqual({ error: expect.any(String) });
   });
   it("is told when the day is cancelled", async () => {
     Object.assign(row(LAST_DAY) as object, { shadower_id: SHADOW });

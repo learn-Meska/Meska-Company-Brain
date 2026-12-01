@@ -68,8 +68,9 @@ export function friendlyError(msg: string | undefined) {
   if (!msg) return "Something went wrong.";
   if (msg.includes("slot_already_booked")) return "This trainer is already booked in that slot.";
   if (msg.includes("trainer_not_available")) return "The trainer hasn't marked themselves available for that slot.";
+  if (msg.includes("cofacilitator_already_booked")) return "The co-facilitator is already booked in that slot. Change or remove the co-facilitator.";
   if (msg.includes("shadower_already_booked")) return "The shadower is already booked in that slot. Change or remove the shadower.";
-  if (msg.includes("bookings_shadower_not_trainer")) return "The trainer of a day can't also shadow it.";
+  if (/bookings_shadower_not_trainer|bookings_cofacilitator_alone/.test(msg)) return "One person can't have two roles on the same day.";
   if (msg.includes("time_outside_slots")) return "The time must fall within the Morning (9 AM – 5 PM) or Evening (6 PM – 11 PM) slot.";
   if (msg.includes("already booked for this day")) return "You are already booked for this day.";
   // Postgres/PostgREST internals (constraint names, columns, casts) mean nothing to people and reveal the schema.
@@ -93,6 +94,8 @@ export const AUDIT_LABEL: Record<string, string> = {
   training_requested: "Training requested (Growth)",
   trainer_assigned: "Trainer assigned",
   trainer_phase_set: "Trainer moved to another phase",
+  cofacilitator_assigned: "Co-facilitator assigned",
+  cofacilitator_removed: "Co-facilitator removed",
   shadower_assigned: "Shadower assigned",
   shadower_removed: "Shadower removed",
   trainer_tier_set: "Trainer tier set by hand",

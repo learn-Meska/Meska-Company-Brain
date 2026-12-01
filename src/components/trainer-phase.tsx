@@ -9,7 +9,7 @@ export function PhaseBadge({ phase, alsoShadowing }: { phase: string; alsoShadow
   return (
     <span className={`badge ${phase === "active" ? "bg-good-bg text-good" : "bg-ice text-royal-deep"}`}>
       {phaseLabel(phase)}
-      {alsoShadowing && phase !== "shadowing" ? " + shadowing" : ""}
+      {alsoShadowing && phase !== "shadowing" && phase !== "active" ? " + shadowing" : ""}
     </span>
   );
 }
@@ -59,7 +59,8 @@ export function TrainerPhase({ t, shadowed }: { t: TrainerProfile; shadowed: { d
         {/* Co-facilitating is optional, so Shadowing can go straight to Active; part-timers go from Upskilling to Active. */}
         {(phase === "upskilling" || phase === "shadowing") && <PhaseButton id={t.id} from={phase} to="active" className="btn">Move to Active →</PhaseButton>}
       </div>
-      {phase !== "shadowing" && (
+      {phase === "active" && <p className="border-t border-line pt-3 text-sm text-muted">Can be assigned as a co-facilitator or a shadower.</p>}
+      {phase !== "shadowing" && phase !== "active" && (
         <Form key={`${phase}${t.also_shadowing}`} action={setTrainerPhase} className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
           <input type="hidden" name="id" value={t.id} />
           <input type="hidden" name="from" value={phase} />

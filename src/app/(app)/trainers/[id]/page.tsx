@@ -4,7 +4,7 @@ import { inviteTrainer } from "@/app/(app)/admin/actions";
 import { Form, Submit } from "@/components/form";
 import { ProfileView } from "@/components/profile";
 import { TrainerPhase } from "@/components/trainer-phase";
-import { shadowCounts } from "@/lib/shadowing";
+import { shadowCounts } from "@/lib/support";
 import { TrainerTier } from "@/components/trainer-tier";
 import { fmtDateTime } from "@/lib/format";
 import { canManageTrainers, requireAccess } from "@/lib/auth";

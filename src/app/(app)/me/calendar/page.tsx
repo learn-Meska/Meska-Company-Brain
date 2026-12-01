@@ -2,7 +2,8 @@ import { B2C_CARD_SELECT, MonthCalendar, monthGrid, type B2CCard } from "@/compo
 import { requireTrainer } from "@/lib/auth";
 import { db } from "@/lib/supabase";
 import { trainerTitle } from "@/lib/format";
-import { shadowerNames } from "@/lib/shadowing";
+import { SUPPORT } from "@/lib/phase";
+import { supportFilter, supportNames, supportRole } from "@/lib/support";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 
 export default async function MyCalendarPage({ searchParams }: PageProps<"/me/calendar">) {
@@ -26,20 +27,21 @@ export default async function MyCalendarPage({ searchParams }: PageProps<"/me/ca
     .gte("date", grid.from)
     .lte("date", grid.to)
     .order("start_time");
-  // the days they only shadow: shown, never opened (the ticket is the trainer's)
-  const { data: shadowed } = me.trainer_id
-    ? await db().from("bookings").select(BOOKING_SELECT).eq("shadower_id", me.trainer_id).in("status", ["needs_trainer", "awaiting_trainer", "confirmed"]).gte("date", grid.from).lte("date", grid.to).order("start_time")
+  // the days they co-facilitate or shadow: shown, never opened (the ticket is the trainer's)
+  const { data: helped } = me.trainer_id
+    ? await db().from("bookings").select(BOOKING_SELECT).or(supportFilter(me.trainer_id)).in("status", ["needs_trainer", "awaiting_trainer", "confirmed"]).gte("date", grid.from).lte("date", grid.to).order("start_time")
     : { data: [] };
   const own = (data ?? []) as BookingRow[];
-  const watch = (shadowed ?? []) as BookingRow[];
-  const shadowing = new Set(watch.map((b) => b.id));
+  const watch = (helped ?? []) as BookingRow[];
+  // day id -> what they do there
+  const helping = new Map(watch.map((b) => [b.id, SUPPORT[supportRole(b, me.trainer_id!) ?? "shadower"].badge as string]));
   return (
     <MonthCalendar
       grid={grid}
       bookings={[...own, ...watch].sort((a, b) => a.start_time.localeCompare(b.start_time))}
-      href={(b) => (shadowing.has(b.id) ? null : `/me/bookings/${b.id}`)}
-      shadowing={shadowing}
-      shadowers={await shadowerNames(own)}
+      href={(b) => (helping.has(b.id) ? null : `/me/bookings/${b.id}`)}
+      helping={helping}
+      people={await supportNames([...own, ...watch])}
       title={(b) => trainerTitle(b)}
       showTrainer={false}
       sessions={(b2c ?? []) as B2CCard[]}

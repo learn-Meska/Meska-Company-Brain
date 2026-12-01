@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Form, Submit } from "@/components/form";
 import { TierBadge } from "@/components/profile";
 import { PhaseBadge, TrainerPhase } from "@/components/trainer-phase";
-import { shadowCounts } from "@/lib/shadowing";
+import { shadowCounts } from "@/lib/support";
 import { TrainerTier } from "@/components/trainer-tier";
 import { TrainerForm } from "@/components/trainer-form";
 import { requireTrainerManager } from "@/lib/auth";
