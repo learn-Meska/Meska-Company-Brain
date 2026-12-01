@@ -67,14 +67,25 @@ describe("feedback dashboard rules", () => {
     expect(t.rows[0].values.slice(0, 2)).toEqual([8, "Fine"]);
     expect(t.rows[2].values[t.columns.indexOf("Practised?")]).toBe("No");
   });
-  it("is due once the form closes, and again only for later answers, within 7 days", () => {
-    const closes = new Date("2026-11-30T19:00:00Z");
-    expect(reportDue(session(), closes, Date.parse("2026-11-30T18:59:00Z"))).toBe(false);
-    expect(reportDue(session(), closes, Date.parse("2026-11-30T19:05:00Z"))).toBe(true);
-    expect(reportDue(session({ emailedAt: "2026-11-30T14:00:00+00:00" }), closes, Date.parse("2026-11-30T19:05:00Z"))).toBe(false);
-    expect(reportDue(session({ emailedAt: "2026-11-30T13:00:00+00:00" }), closes, Date.parse("2026-11-30T19:05:00Z"))).toBe(true);
-    expect(reportDue(session(), closes, Date.parse("2026-12-15T00:00:00Z"))).toBe(false);
-    expect(reportDue(session({ responses: [] }), closes, Date.parse("2026-11-30T19:05:00Z"))).toBe(false);
+  it("is due 30 minutes after the session ends; later answers wait for the form to close", () => {
+    // ends 15:00 Cairo (13:00 UTC), form closes 19:00 UTC
+    const w = { ends: new Date("2026-11-30T13:00:00Z"), closes: new Date("2026-11-30T19:00:00Z") };
+    const at = (t: string) => Date.parse(t);
+    const first = session({ responses: [r("x1", 10, "2026-11-30T12:55:00+00:00")] });
+    expect(reportDue(first, w, at("2026-11-30T13:29:00Z"))).toBe(false);
+    expect(reportDue(first, w, at("2026-11-30T13:30:00Z"))).toBe(true);
+    // the first answer came in later: sent straight away
+    expect(reportDue(session({ responses: [r("x1", 10, "2026-11-30T16:00:00+00:00")] }), w, at("2026-11-30T16:05:00Z"))).toBe(true);
+    const emailed = session({ emailedAt: "2026-11-30T12:55:00+00:00", responses: [r("x1", 10, "2026-11-30T12:55:00+00:00"), r("x2", 5, "2026-11-30T14:00:00+00:00")] });
+    expect(reportDue(emailed, w, at("2026-11-30T15:00:00Z"))).toBe(false);
+    expect(reportDue(emailed, w, at("2026-11-30T19:05:00Z"))).toBe(true);
+    expect(reportDue({ ...emailed, emailedAt: "2026-11-30T14:00:00+00:00" }, w, at("2026-11-30T19:05:00Z"))).toBe(false);
+    // answers after the form would have closed: once they stop for half an hour
+    const late = session({ emailedAt: "2026-11-30T14:00:00+00:00", responses: [r("x3", 8, "2026-11-30T21:00:00+00:00")] });
+    expect(reportDue(late, w, at("2026-11-30T21:10:00Z"))).toBe(false);
+    expect(reportDue(late, w, at("2026-11-30T21:30:00Z"))).toBe(true);
+    expect(reportDue(first, w, at("2026-12-15T00:00:00Z"))).toBe(false);
+    expect(reportDue(session({ responses: [] }), w, at("2026-11-30T19:05:00Z"))).toBe(false);
   });
 });
 

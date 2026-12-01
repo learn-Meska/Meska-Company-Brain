@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/supabase";
 import { cronAuthorized } from "@/lib/cron";
-import { sendFeedbackReports } from "@/lib/feedback-report-email";
 import { esc, retryFailedEmails } from "@/lib/email";
 import { feedbackWindow, fmtDate, trainerTitle } from "@/lib/format";
 import { summarize, type Response } from "@/lib/feedback";
@@ -10,8 +9,7 @@ import { fmtNps } from "@/lib/survey";
 import { BOOKING_SELECT, notify, trainerRecipient, usersWithRoles, type BookingRow } from "@/lib/notify";
 
 // Runs hourly (Supabase pg_cron). Once a day's feedback form closes (6h after the session),
-// emails the trainer their NPS, Yes/No results and the participants' reasons. Also emails each session's
-// feedback (B2B and B2C, with an Excel file) to the admins who asked for it on /feedback.
+// emails the trainer their NPS, Yes/No results and the participants' reasons.
 export async function GET(request: NextRequest) {
   if (!cronAuthorized(request)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -57,7 +55,6 @@ ${s.questions.map(questionHtml).join("")}`;
       sent++;
     }
   }
-  const reports = await sendFeedbackReports();
   const retried = await retryFailedEmails();
-  return NextResponse.json({ checked: due.length, sent, reports, retried });
+  return NextResponse.json({ checked: due.length, sent, retried });
 }

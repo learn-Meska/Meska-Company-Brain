@@ -19,7 +19,7 @@ export function FeedbackEmailSwitch({ initial, email }: { initial: boolean; emai
       <div className="min-w-0 flex-1">
         <h2 className="text-sm font-semibold text-ds-heading">Email me every session&apos;s feedback</h2>
         <p className="text-sm text-ds-text">
-          {on ? <>B2B and B2C feedback goes to <b>{email}</b> with an Excel file, about 6 hours after each session ends. Later answers send an updated copy.</> : "Off. Turn it on to get each session's B2B and B2C feedback by email, with an Excel file."}
+          {on ? <>B2B and B2C feedback goes to <b>{email}</b> with an Excel file, 30 minutes after each session ends. Answers that come later are sent in an updated copy.</> : "Off. Turn it on to get each session's B2B and B2C feedback by email, with an Excel file."}
         </p>
         {error && <p className="mt-2 rounded-xl bg-bad-bg px-4 py-2.5 text-sm text-bad">{error}</p>}
       </div>

@@ -112,11 +112,16 @@ export function responseTable(responses: SessionResponse[]) {
 
 // Old sessions are never emailed, so turning the emails on doesn't send the whole history.
 export const REPORT_DAYS = 7;
-// The session's feedback is emailed once its form has closed, and again if answers came in since the last email.
-export function reportDue(s: FeedbackSession, closes: Date, now: number) {
+// The session's feedback is emailed 30 minutes after it ends (or as soon as its first answer comes in, if later).
+export const REPORT_MINUTES_AFTER = 30;
+// The form stays open for hours after that, so later answers are gathered into one updated copy once it has closed,
+// and answers even later (the QR code can work any time) into another once they have stopped for half an hour.
+export function reportDue(s: FeedbackSession, { ends, closes }: { ends: Date; closes: Date }, now: number) {
   const last = Math.max(0, ...s.responses.map((r) => Date.parse(r.created_at)));
-  if (!last || now <= closes.getTime() || now - last > REPORT_DAYS * 86_400_000) return false;
-  return !s.emailedAt || last > Date.parse(s.emailedAt);
+  const wait = REPORT_MINUTES_AFTER * 60_000;
+  if (!last || now < ends.getTime() + wait || now - last > REPORT_DAYS * 86_400_000) return false;
+  if (!s.emailedAt) return true;
+  return last > Date.parse(s.emailedAt) && now > closes.getTime() && now - last >= wait;
 }
 // The newest answer's own timestamp, so an answer arriving while the email goes out is never skipped.
 export const newestAnswer = (s: FeedbackSession) => s.responses.reduce((m, r) => (r.created_at > m ? r.created_at : m), "");

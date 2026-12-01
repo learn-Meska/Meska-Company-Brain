@@ -6,12 +6,14 @@ import { questionHtml } from "./feedback-email-html";
 import { newestAnswer, reportDue, safeFileName, sessionTitle } from "./feedback-report";
 import { loadFeedbackSessions, reportUserIds } from "./feedback-sessions";
 import { sessionWorkbook, XLSX_TYPE } from "./feedback-xlsx";
-import { feedbackWindow, fmtDate, fmtTime } from "./format";
+import { cairoStart, feedbackWindow, fmtDate, fmtTime } from "./format";
 import { notify, userWithRole } from "./notify";
 import { fmtNps } from "./survey";
 
+const reportWindow = (s: { date: string; end_time: string; start_time: string }) => ({ ends: cairoStart(s.date, s.end_time), closes: feedbackWindow(s).closes });
+
 // Emails each session's feedback (B2B and B2C) with its Excel file to the admins who turned this on (/feedback),
-// once the session's form has closed, and again when later answers came in. Returns how many sessions were sent.
+// 30 minutes after the session ends, and again when later answers came in (reportDue). Returns how many sessions were sent.
 export async function sendFeedbackReports(now = Date.now()) {
   // only people who are still company admins
   const to = (await Promise.all((await reportUserIds()).map((id) => userWithRole(id, "admin")))).filter((u) => !!u);
@@ -19,7 +21,7 @@ export async function sendFeedbackReports(now = Date.now()) {
   const sessions = (await loadFeedbackSessions()) ?? [];
   let sent = 0;
   for (const s of sessions) {
-    if (!reportDue(s, feedbackWindow(s).closes, now)) continue;
+    if (!reportDue(s, reportWindow(s), now)) continue;
     // Claim first, so overlapping runs don't both send it.
     const claim = db().from(s.kind === "b2b" ? "bookings" : "b2c_sessions").update({ feedback_emailed_at: newestAnswer(s) }).eq("id", s.id);
     const { data: claimed } = await (s.emailedAt ? claim.eq("feedback_emailed_at", s.emailedAt) : claim.is("feedback_emailed_at", null)).select("id");
