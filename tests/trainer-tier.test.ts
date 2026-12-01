@@ -38,20 +38,16 @@ describe("setTrainerPhase", () => {
   const t = () => h.fake.tables.trainers[0];
   const move = (o: Record<string, string>) => setTrainerPhase(form({ id: T, from: "contracting", ...o }));
   beforeEach(() => {
-    h.fake = createFakeDb({ trainers: [{ id: T, full_name: "Trainer One", phase: "contracting", also_shadowing: true }] });
+    h.fake = createFakeDb({ trainers: [{ id: T, full_name: "Trainer One", phase: "contracting" }] });
     h.role = "approver";
     h.audits = [];
   });
-  it.each(["admin", "approver"])("%s moves a trainer on, and Shadowing clears the alongside mark", async (role) => {
+  it.each(["admin", "approver"])("%s moves a trainer on", async (role) => {
     h.role = role;
     expect(await move({ phase: "upskilling" })).toEqual({ ok: expect.stringMatching(/moved to Upskilling/) });
     expect(await move({ from: "upskilling", phase: "shadowing" })).toEqual({ ok: expect.stringMatching(/moved to Shadowing/) });
-    expect(t()).toMatchObject({ phase: "shadowing", also_shadowing: false });
+    expect(t()).toMatchObject({ phase: "shadowing" });
     expect(h.audits).toHaveLength(2);
-  });
-  it("marks shadowing alongside without moving", async () => {
-    expect(await move({ phase: "contracting", also_shadowing: "off" })).toEqual({ ok: expect.stringMatching(/no longer shadows/) });
-    expect(t()).toMatchObject({ phase: "contracting", also_shadowing: false });
   });
   it("refuses unknown phases and a stale page", async () => {
     expect(await move({ phase: "applied" })).toEqual({ error: expect.any(String) });

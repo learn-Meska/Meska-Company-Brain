@@ -12,8 +12,7 @@ export default async function TrainersPage({ searchParams }: PageProps<"/trainer
   const { phase } = await searchParams;
   const picked = isPhase(phase) ? phase : "";
   const all = (await getTrainerProfiles()).sort((a, b) => b.total - a.total);
-  // Shadowing also lists those who shadow alongside their main phase.
-  const trainers = picked ? all.filter((t) => t.phase === picked || (picked === "shadowing" && t.also_shadowing)) : all;
+  const trainers = picked ? all.filter((t) => t.phase === picked) : all;
   return (
     <div className="space-y-6">
       <PageHeader kicker="People" title={<>Trainers</>} lead={<>{all.length} trainers, ranked by total score.</>} actions={<>{canManageTrainers(me) && <Link href="/trainers/new" className="btn">+ New trainer profile</Link>}</>} />
@@ -31,7 +30,7 @@ export default async function TrainersPage({ searchParams }: PageProps<"/trainer
               <div className="flex flex-wrap items-center gap-2">
                 <b className="text-[15px]">{t.full_name}</b>
                 <TierBadge tier={t.tier} />
-                <PhaseBadge phase={t.phase} alsoShadowing={t.also_shadowing} />
+                <PhaseBadge phase={t.phase} />
                 {!t.active && <span className="badge bg-bad-bg text-bad">Inactive</span>}
                 {!t.user_id && <span className="badge bg-warn-bg text-warn">Not invited</span>}
               </div>
