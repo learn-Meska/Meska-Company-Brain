@@ -2,6 +2,7 @@ import "server-only";
 import { searchTrainers } from "./search";
 import { db } from "./supabase";
 import { slotsFor } from "./format";
+import { canShadow } from "./phase";
 import { getTrainerProfiles } from "./scoring";
 import { availabilityAnswer, trainerDayStatus, type CheckDay, type TrainerDayStatus } from "./availability-check";
 
@@ -39,7 +40,7 @@ export async function trainerStatusesFor(days: { id: string; date: string; start
   }
   const trainers = profiles
     .filter((t) => t.active)
-    .map((t) => ({ id: t.id, full_name: t.full_name, tier: t.tier ? { name: t.tier.name, color: t.tier.color } : null, total: t.total }));
+    .map((t) => ({ id: t.id, full_name: t.full_name, tier: t.tier ? { name: t.tier.name, color: t.tier.color } : null, total: t.total, phase: t.phase, canShadow: canShadow(t) }));
   return {
     trainers,
     days: days.map((d) => {

@@ -20,6 +20,11 @@ export default async function MyBookingsPage({ searchParams }: PageProps<"/me/bo
     .order("start_time", { ascending: false });
   const rows = (data ?? []) as BookingRow[];
   const today = todayISO();
+  // Upcoming days they only shadow: date, time, place and trainer, never the ticket.
+  const { data: watch } = me.trainer_id
+    ? await db().from("bookings").select(BOOKING_SELECT).eq("shadower_id", me.trainer_id).in("status", ["needs_trainer", "awaiting_trainer", "confirmed"]).gte("date", today).order("date")
+    : { data: [] };
+  const shadowing = (watch ?? []) as BookingRow[];
   const anyTime = await deliveryAnyTime();
   // Days that need the trainer now come first: a session that started and isn't marked as delivered, or an
   // assignment whose date passed without an answer. They would otherwise sink into "Past".
@@ -55,6 +60,20 @@ export default async function MyBookingsPage({ searchParams }: PageProps<"/me/bo
         </>
       )}
       <div className="space-y-2">{upcoming.length ? upcoming.map((b) => <Item key={b.id} b={b} />) : <p className="card text-muted">No upcoming trainings.</p>}</div>
+      {shadowing.length > 0 && (
+        <>
+          <h2 className="h2 pt-2">Shadowing</h2>
+          <div className="space-y-2">
+            {shadowing.map((b) => (
+              <div key={b.id} className="card">
+                <b>{trainerTitle(b)}</b>
+                <div className="text-sm text-muted">{fmtDate(b.date)} · {fmtTime(b.start_time)} – {fmtTime(b.end_time)}</div>
+                <div className="text-xs text-faint">With {b.trainers?.full_name ?? "a trainer to be assigned"} · {b.location ?? "Location TBC"}</div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       {other.length > 0 && (
         <>
           <h2 className="h2 pt-2">Past &amp; cancelled</h2>

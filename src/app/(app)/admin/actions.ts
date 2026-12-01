@@ -6,6 +6,7 @@ import { mainRole, requireRole, requireSettingsEditor, requireTrainerManager } f
 import { db } from "@/lib/supabase";
 import { emailLayout, sendEmail, siteUrl } from "@/lib/email";
 import { isUuid } from "@/lib/format";
+import { isPhase, phaseLabel } from "@/lib/phase";
 import { hasUnprintable } from "@/lib/pdf-text";
 import { ensureAuthUser, rolesText, sendInvite, STAFF_ROLES } from "@/lib/team-invite";
 import { sendAccessInvite } from "@/lib/access-invite";
@@ -516,6 +517,28 @@ export async function saveTrainerScores(fd: FormData) {
   return { ok: "Scores saved. Total and tier are updated." };
 }
 
+// Admins and Training Excellence: move a trainer along the onboarding line, or mark them as shadowing alongside it.
+export async function setTrainerPhase(fd: FormData) {
+  const me = await requireTrainerManager();
+  const id = str(fd, "id");
+  const phase = str(fd, "phase");
+  const from = str(fd, "from");
+  const along = str(fd, "also_shadowing");
+  if (!isUuid(id)) return { error: "Trainer not found." };
+  if (!isPhase(phase) || !isPhase(from)) return { error: "Choose the phase again." };
+  // In the Shadowing phase itself "alongside" means nothing, so it is cleared.
+  const update = { phase, ...(phase === "shadowing" ? { also_shadowing: false } : along ? { also_shadowing: along === "on" } : {}) };
+  // Only if nobody moved them in the meantime.
+  const { data, error } = await db().from("trainers").update(update).eq("id", id).eq("phase", from).select("full_name");
+  if (error) return failed("setTrainerPhase", error);
+  const t = (data ?? [])[0] as { full_name: string } | undefined;
+  if (!t) return { error: "This trainer's phase changed in the meantime. Refresh the page." };
+  await audit(me.id, "trainer_phase_set", null, { trainer: t.full_name, from: phaseLabel(from), to: phaseLabel(phase), ...(along ? { also_shadowing: along === "on" } : {}) });
+  for (const p of ["/trainers", `/trainers/${id}`, `/trainers/${id}/edit`]) revalidatePath(p);
+  if (phase !== from) return { ok: `${t.full_name} moved to ${phaseLabel(phase)}.` };
+  return { ok: along === "on" ? `${t.full_name} can now shadow trainings.` : `${t.full_name} no longer shadows trainings.` };
+}
+
 // Admins and Training Excellence: set a trainer's tier by hand, or empty to follow the score again.
 export async function setTrainerTier(fd: FormData) {
   const me = await requireTrainerManager();
@@ -614,6 +637,8 @@ export async function deleteTrainer(fd: FormData) {
   if (!t) return { error: "Trainer not found." };
   const { count } = await db().from("bookings").select("id", { count: "exact", head: true }).eq("trainer_id", id);
   if (count) return { error: `${t.full_name} has ${count} booking${count > 1 ? "s" : ""}, so the profile can't be deleted. Reassign or remove those bookings first.` };
+  const { count: shadowing } = await db().from("bookings").select("id", { count: "exact", head: true }).eq("shadower_id", id);
+  if (shadowing) return { error: `${t.full_name} is the shadower of ${shadowing} training day${shadowing > 1 ? "s" : ""}, so the profile can't be deleted.` };
   for (const table of ["trainer_scores", "trainer_lookups", "availability"]) {
     const { error } = await db().from(table).delete().eq("trainer_id", id);
     if (error) return failed(`deleteTrainer ${table}`, error);

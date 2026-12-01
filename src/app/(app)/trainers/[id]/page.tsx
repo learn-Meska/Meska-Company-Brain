@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { inviteTrainer } from "@/app/(app)/admin/actions";
 import { Form, Submit } from "@/components/form";
 import { ProfileView } from "@/components/profile";
+import { TrainerPhase } from "@/components/trainer-phase";
+import { shadowCounts } from "@/lib/shadowing";
 import { TrainerTier } from "@/components/trainer-tier";
 import { fmtDateTime } from "@/lib/format";
 import { canManageTrainers, requireAccess } from "@/lib/auth";
@@ -45,6 +47,7 @@ export default async function TrainerPage({ params }: PageProps<"/trainers/[id]"
           )}
         </section>
       )}
+      {canManageTrainers(me) && <TrainerPhase t={t} shadowed={await shadowCounts(t.id)} />}
       {canManageTrainers(me) && <TrainerTier t={t} tiers={tiers} />}
       <ProfileView t={t} />
     </div>

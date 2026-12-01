@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Form, Submit } from "@/components/form";
 import { TierBadge } from "@/components/profile";
+import { PhaseBadge, TrainerPhase } from "@/components/trainer-phase";
+import { shadowCounts } from "@/lib/shadowing";
 import { TrainerTier } from "@/components/trainer-tier";
 import { TrainerForm } from "@/components/trainer-form";
 import { requireTrainerManager } from "@/lib/auth";
@@ -26,6 +28,7 @@ export default async function EditTrainerPage({ params, searchParams }: PageProp
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="h1">{t.full_name}</h1>
+          <PhaseBadge phase={t.phase} alsoShadowing={t.also_shadowing} />
           <TierBadge tier={t.tier} />
           <span className="badge bg-surface2">Total {t.total}</span>
         </div>
@@ -52,6 +55,7 @@ export default async function EditTrainerPage({ params, searchParams }: PageProp
         </Form>
       </section>
 
+      <TrainerPhase t={t} shadowed={await shadowCounts(t.id)} />
       <TrainerTier t={t} tiers={tiers} />
 
       <div className="grid gap-5 lg:grid-cols-2">

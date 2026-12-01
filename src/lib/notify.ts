@@ -107,6 +107,8 @@ export type BookingRow = {
   program_name: string;
   day_number: number;
   trainer_id: string | null;
+  // optional: a trainer in the Shadowing phase who attends this day (no foreign key, see the migration)
+  shadower_id?: string | null;
   same_trainer_pref: boolean;
   date: string;
   start_time: string;

@@ -35,7 +35,7 @@ function fold(line: string) {
 // SEQUENCE is the send time, so every later invite for the same UID (an edit, a cancellation)
 // outranks the one the trainer already has and calendars replace it; `cancelled` removes it.
 // CANCEL needs an ORGANIZER for calendars to accept it: the address the system emails come from.
-export function trainingIcs(b: B, link: string, cancelled = false) {
+export function trainingIcs(b: B, link: string, cancelled = false, prefix = "") {
   const start = cairoStart(b.date, b.start_time);
   const end = cairoStart(b.date, b.end_time);
   const sequence = Math.floor(Date.now() / 1000) - 1_700_000_000;
@@ -56,7 +56,7 @@ export function trainingIcs(b: B, link: string, cancelled = false) {
     `DTSTAMP:${stamp(new Date())}`,
     `DTSTART:${stamp(start)}`,
     `DTEND:${stamp(end)}`,
-    `SUMMARY:${esc(trainerTitle(b))}`,
+    `SUMMARY:${esc(prefix + trainerTitle(b))}`,
     `LOCATION:${esc(b.location ?? "")}`,
     `DESCRIPTION:${esc(`${b.content ? `${b.content}\n\n` : ""}Details: ${link}`)}`,
     `URL:${link}`,

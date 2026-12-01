@@ -41,7 +41,8 @@
     "deal_id",
     "delivery_report",
     "delivery_reminder_sent_at",
-    "feedback_emailed_at"
+    "feedback_emailed_at",
+    "shadower_id"
   ],
   "training_change_requests": [
     "id",
