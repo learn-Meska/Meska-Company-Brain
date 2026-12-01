@@ -36,6 +36,7 @@ export function DeliveryDialog({
   report,
   brief,
   finished,
+  reopened = false,
   files,
 }: {
   bookingId: string;
@@ -44,6 +45,8 @@ export function DeliveryDialog({
   report: DeliveryReport | null;
   brief: string;
   finished: boolean;
+  // sent before and reopened by an admin: the report opens filled in, and sending it marks the day as delivered again
+  reopened?: boolean;
   files: Attached[];
 }) {
   const router = useRouter();
@@ -66,7 +69,7 @@ export function DeliveryDialog({
 
   async function addAudio(file: File | undefined) {
     if (!file) return;
-    const bad = checkAudioFile(file.name) ?? (file.size > AUDIO_MAX_BYTES ? "The audio must be under 100 MB. Compress it or split it into parts." : null);
+    const bad = checkAudioFile(file.name) ?? (file.size > AUDIO_MAX_BYTES ? "The audio must be under 500 MB. Compress it or split it into parts." : null);
     if (bad) {
       setM({ error: bad });
     } else {
@@ -136,7 +139,7 @@ export function DeliveryDialog({
         </button>
       ) : (
         <button type="button" className="ds-btn ds-btn-primary" onClick={() => dialog.current?.showModal()}>
-          <CheckIcon size={16} /> Mark as delivered
+          <CheckIcon size={16} /> {reopened ? "Edit report and mark as delivered" : "Mark as delivered"}
         </button>
       )}
       {m?.ok && <p className="mt-3 rounded-xl bg-good-bg px-4 py-3 text-sm text-good">{m.ok}</p>}

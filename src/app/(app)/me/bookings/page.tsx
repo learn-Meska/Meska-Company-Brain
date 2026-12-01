@@ -3,7 +3,7 @@ import Link from "next/link";
 import { StatusBadge } from "@/components/status";
 import { requireTrainer } from "@/lib/auth";
 import { db } from "@/lib/supabase";
-import { deliveryState } from "@/lib/delivery";
+import { deliveryState, isReopened } from "@/lib/delivery";
 import { deliveryAnyTime } from "@/lib/feedback-mode";
 import { fmtDate, fmtTime, todayISO, trainerTitle } from "@/lib/format";
 import { SUPPORT } from "@/lib/phase";
@@ -43,7 +43,7 @@ export default async function MyBookingsPage({ searchParams }: PageProps<"/me/bo
           <div className="text-xs text-faint">{b.industry?.name} · {b.location ?? "Location TBC"}</div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {state === "ready" && <span className="badge bg-warn-bg text-warn">Report due · mark as delivered</span>}
+          {state === "ready" && <span className="badge bg-warn-bg text-warn">{isReopened(b) ? "Reopened · edit your report" : "Report due · mark as delivered"}</span>}
           {state === "done" && <span className="badge bg-good-bg text-good">Delivered</span>}
           <StatusBadge status={b.status} />
         </div>

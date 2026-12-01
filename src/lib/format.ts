@@ -124,6 +124,7 @@ export const AUDIT_LABEL: Record<string, string> = {
   feedback_imported: "Feedback imported",
   availability_submitted: "Availability submitted",
   brief_submitted: "Training delivered / brief submitted",
+  training_reopened: "Delivered training reopened",
   audio_uploaded: "Training audio added",
   trainer_removed: "Trainer removed to reassign",
   compensation_added: "Compensation line added",

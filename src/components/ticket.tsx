@@ -6,7 +6,7 @@ import { FeedbackDialog } from "@/components/feedback-dialog";
 import { FeedbackResults } from "@/components/feedback-results";
 import { DeliveryReportCard } from "@/components/delivery-report";
 import { BuildingIcon, CalendarIcon, CheckIcon, DownloadIcon, LayersIcon, PenIcon, UsersIcon } from "@/components/icons";
-import { asDeliveryReport, deliveryState } from "@/lib/delivery";
+import { asDeliveryReport, deliveryState, isReopened } from "@/lib/delivery";
 import { StatusBadge } from "@/components/status";
 import { db } from "@/lib/supabase";
 import { deliveryAnyTime, feedbackAlwaysOpen, takesFeedback } from "@/lib/feedback-mode";
@@ -64,6 +64,13 @@ export async function Ticket({ b, canUpload, trainerView = false }: { b: Booking
   // "Mark as delivered" opens when the session starts; before that the trainer is told when it will.
   const delivery = deliveryState(b, undefined, await deliveryAnyTime());
   const briefOpen = delivery === "ready" || delivery === "done";
+  // Reopened by an admin: the trainer sees what to change until they send the report again.
+  const reopened = isReopened(b);
+  const { data: reopenLog } =
+    trainerView && reopened
+      ? await db().from("audit_log").select("details").eq("booking_id", b.id).eq("action", "training_reopened").order("created_at", { ascending: false }).limit(1).maybeSingle()
+      : { data: null };
+  const reopenNote = (reopenLog as { details: { reason?: unknown } | null } | null)?.details?.reason;
   const startsLabel = `${fmtDate(b.date, { weekday: "short", day: "numeric", month: "short" })}, ${fmtTime(b.start_time)}`;
   const deliveryFiles = briefFiles.map((m) => ({ id: m.id, file_name: m.file_name, audio: isAudioPath(m.file_path) }));
   const win = feedbackWindow(b);
@@ -139,6 +146,7 @@ export async function Ticket({ b, canUpload, trainerView = false }: { b: Booking
           </div>
           <div className="flex flex-wrap gap-2">
             {b.finished_at && <span className="badge bg-good-bg text-good">Delivered</span>}
+            {reopened && <span className="badge bg-warn-bg text-warn">Reopened</span>}
             <StatusBadge status={b.status} />
           </div>
         </div>
@@ -152,6 +160,13 @@ export async function Ticket({ b, canUpload, trainerView = false }: { b: Booking
           ))}
         </dl>
 
+        {trainerView && reopened && (
+          <div className="mt-5 rounded-xl bg-warn-bg px-4 py-3 text-sm text-warn">
+            <b>This training was reopened.</b> Please edit your report and send it again.
+            {typeof reopenNote === "string" && reopenNote && <p className="mt-1 whitespace-pre-wrap">{reopenNote}</p>}
+          </div>
+        )}
+
         {(active || qr) && (
           <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-ds-border pt-5">
             {trainerView && briefOpen && (
@@ -162,6 +177,7 @@ export async function Ticket({ b, canUpload, trainerView = false }: { b: Booking
                 report={asDeliveryReport(b.delivery_report)}
                 brief={b.brief ?? ""}
                 finished={!!b.finished_at}
+                reopened={reopened}
                 files={deliveryFiles}
               />
             )}
@@ -258,7 +274,7 @@ export async function Ticket({ b, canUpload, trainerView = false }: { b: Booking
           {/* Delivery report */}
           {(trainerView ? delivery !== "none" : b.status === "confirmed") && (
             <Panel icon={<CheckIcon size={16} />} title="Delivery report" action={b.finished_at ? <span className="badge bg-good-bg text-good">Delivered</span> : undefined}>
-              {b.finished_at || b.brief || briefFiles.length > 0 ? (
+              {b.finished_at || b.brief || reopened || briefFiles.length > 0 ? (
                 <DeliveryReportCard
                   report={b.delivery_report}
                   brief={b.brief}

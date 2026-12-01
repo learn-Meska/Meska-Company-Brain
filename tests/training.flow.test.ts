@@ -63,7 +63,7 @@ vi.mock("@/lib/notify", async (importOriginal) => {
   };
 });
 
-const { assignTrainer, cancelBooking, cancelTraining, createAudioUpload, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, respondBooking, setSupport, submitBrief } = await import("@/app/(app)/bookings/actions");
+const { assignTrainer, cancelBooking, cancelTraining, createAudioUpload, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, reopenTraining, respondBooking, setSupport, submitBrief } = await import("@/app/(app)/bookings/actions");
 const { requestChange, resolveChangeRequest, withdrawChangeRequest } = await import("@/app/(app)/bookings/change-actions");
 const { saveParticipants } = await import("@/app/(app)/bookings/deal-actions");
 
@@ -615,5 +615,55 @@ describe("Edit Growth trainings (growth.edit)", () => {
     lose();
     expect(await editBooking(fields(LAST_DAY))).toEqual({ error: "Booking not found." });
     expect(row(LAST_DAY).date).toBe(FUTURE);
+  });
+});
+
+describe("reopening a delivered training", () => {
+  const SECOND = "66666666-6666-4666-8666-666666666665";
+  const DONE = "2001-01-10T18:00:00Z";
+  const REPORT = { attended: 18, topics: "Prompting", engagement: 4, challenges: "", follow_up: "" };
+  const delivered = { date: PAST, finished_at: DONE, brief_submitted_at: DONE, delivery_report: REPORT };
+  const asAdmin = () => void (h.me = { id: "admin-9", role: "admin", real_role: "admin", full_name: "Amr", trainer_id: null } as typeof h.me);
+  beforeEach(() => {
+    asAdmin();
+    h.fake.tables.bookings = [day(DONE_DAY, 1, delivered), day(SECOND, 2, delivered), day(NEXT_DAY, 3)];
+  });
+  it("reopens one day, keeps its report, and tells the trainer and the team", async () => {
+    expect(await reopenTraining(form({ id: DONE_DAY, day: DONE_DAY, reason: "Fix the attendance" }))).toEqual({ ok: expect.stringMatching(/Reopened Day 1/) });
+    expect(row(DONE_DAY)).toMatchObject({ finished_at: null, status: "confirmed", delivery_report: REPORT, brief_submitted_at: DONE, delivery_reminder_sent_at: null });
+    expect(row(SECOND).finished_at).toBe(DONE);
+    expect(h.audits).toEqual(["training_reopened"]);
+    expect(h.notified).toEqual([
+      { to: ["trainer@example.com"], title: "Please update your report: AI in HR — Day 1" },
+      { to: ["admin@meska.ai", "content@meska.ai", "growth@meska.ai"], title: "Amr reopened AI in HR" },
+    ]);
+  });
+  it("reopens every delivered day at once and leaves the others alone", async () => {
+    expect(await reopenTraining(form({ id: DONE_DAY, day: "all", reason: "Fix both reports" }))).toEqual({ ok: expect.stringMatching(/Reopened 2 days/) });
+    expect([row(DONE_DAY).finished_at, row(SECOND).finished_at]).toEqual([null, null]);
+    expect(h.audits).toEqual(["training_reopened", "training_reopened"]);
+  });
+  it("the trainer edits the report and the day is delivered again", async () => {
+    await reopenTraining(form({ id: DONE_DAY, day: DONE_DAY, reason: "Fix the attendance" }));
+    h.notified = [];
+    h.me = { id: "trainer-user", role: "trainer", full_name: "Trainer One", trainer_id: TRAINER };
+    expect(await submitBrief(DONE_DAY, { attended: "20", topics: "Prompting", engagement: "5", challenges: "", follow_up: "", brief: "" })).toEqual({ ok: expect.stringMatching(/Marked as delivered/) });
+    expect(row(DONE_DAY)).toMatchObject({ finished_at: expect.any(String), delivery_report: { ...REPORT, attended: 20, engagement: 5 } });
+    expect(h.notified[0].title).toBe("Report updated and delivered again: AI in HR — Day 1");
+  });
+  it("needs a note, and a day that is delivered", async () => {
+    expect(await reopenTraining(form({ id: DONE_DAY, day: DONE_DAY, reason: " " }))).toEqual({ error: expect.stringMatching(/what to change/) });
+    expect(await reopenTraining(form({ id: NEXT_DAY, day: NEXT_DAY, reason: "Fix the report" }))).toEqual({ error: expect.stringMatching(/no delivered day/) });
+    expect(row(DONE_DAY).finished_at).toBe(DONE);
+    expect(h.notified).toEqual([]);
+  });
+  it("only company admins may do it", async () => {
+    for (const role of ["approver", "growth", "content", "trainer"]) {
+      h.me = { ...h.me, role };
+      await expect(reopenTraining(form({ id: DONE_DAY, day: DONE_DAY, reason: "Fix the report" }))).rejects.toThrow(/REDIRECT/);
+    }
+    h.me = { id: "x", role: "admin", real_role: "approver", full_name: "X", trainer_id: null } as typeof h.me;
+    expect(await reopenTraining(form({ id: DONE_DAY, day: DONE_DAY, reason: "Fix the report" }))).toEqual({ error: expect.stringMatching(/company admins/) });
+    expect(row(DONE_DAY).finished_at).toBe(DONE);
   });
 });

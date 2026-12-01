@@ -8,6 +8,7 @@ import { DeliveryReportCard } from "@/components/delivery-report";
 import { TeamFeedbackCard } from "@/components/team-feedback";
 import { seesTeamFeedback } from "@/lib/team-feedback";
 import { DeleteTraining } from "@/components/delete-training";
+import { ReopenTraining } from "@/components/reopen-training";
 import { ChangeRequestBanner, ChangeRequestSection } from "@/components/change-requests";
 import { trainingChangeRequests } from "@/lib/change-requests";
 import { Form, Submit } from "@/components/form";
@@ -17,6 +18,7 @@ import { StatusBadge } from "@/components/status";
 import { can, requireAccess } from "@/lib/auth";
 import { buildTrainings, CONTENT_LABEL, isDeclined, isLive, STAGE_LABEL, type CycleDay, type CycleDeal } from "@/lib/cycle";
 import { getDealInfo } from "@/lib/deal-info";
+import { canReopen, isReopened } from "@/lib/delivery";
 import { isAudioPath } from "@/lib/files";
 import { fmtDate, fmtDateTime, fmtTime, isUuid, todayISO } from "@/lib/format";
 import { supportLines, supportNames } from "@/lib/support";
@@ -77,7 +79,9 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
   const reassignable = !can(me, "te.assign") ? [] : days.filter((d) => d.trainer_id && !d.finished_at && d.date >= today && ["awaiting_trainer", "confirmed"].includes(d.status));
   const toAssign = !can(me, "te.assign") ? undefined : days.find((d) => d.status === "needs_trainer" && d.date >= today);
   const cancellable = !can(me, "te.cancel") ? [] : days.filter((d) => isLive(d) && !d.finished_at && (d.date >= today || d.status !== "confirmed"));
-  const reports = days.filter((d) => d.brief || d.finished_at || files.some((f) => f.booking_id === d.id));
+  // company admins only, like deleting
+  const reopenable = me.role === "admin" && me.real_role === "admin" ? days.filter(canReopen) : [];
+  const reports = days.filter((d) => d.brief || d.finished_at || d.delivery_report || files.some((f) => f.booking_id === d.id));
   const facts: [string, React.ReactNode][] = [
     ["Growth lead", t.requestedByName ?? "—"],
     ["Requested", fmtDateTime(t.requestedAt)],
@@ -161,7 +165,7 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
                   <td className="whitespace-nowrap text-sm">{fmtDate(d.date, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}<div className="text-xs text-muted">{fmtTime(d.start_time)} – {fmtTime(d.end_time)}</div></td>
                   <td className="text-sm">{d.trainers?.full_name ?? <span className="text-muted">Not assigned</span>}{supportLines(d, people).map(([k, v]) => <div key={k} className="text-xs text-muted">{k}: {v}</div>)}</td>
                   <td><StatusBadge status={d.status} /></td>
-                  <td className="whitespace-nowrap text-sm">{d.finished_at ? fmtDateTime(d.finished_at) : <span className="text-muted">—</span>}</td>
+                  <td className="whitespace-nowrap text-sm">{d.finished_at ? fmtDateTime(d.finished_at) : isReopened(d) ? <span className="badge bg-warn-bg text-warn">Reopened</span> : <span className="text-muted">—</span>}</td>
                   <td className="text-sm">{d.brief_submitted_at ? "Added" : <span className="text-muted">—</span>}</td>
                   <td className="text-sm">{files.some((m) => m.booking_id === d.id && isAudioPath(m.file_path)) ? "Added" : <span className="text-muted">—</span>}</td>
                   <td className="text-sm tabular-nums">{f.count ? `${fmtNps(f.score)} · ${f.count}` : <span className="text-muted">—</span>}</td>
@@ -188,6 +192,8 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
           </div>
         ))}
       </section>
+
+      {reopenable.length > 0 && <ReopenTraining id={b.id} days={reopenable.map((d) => ({ id: d.id, label: `Day ${d.day_number} · ${fmtDate(d.date, { weekday: "short", day: "numeric", month: "short" })}` }))} />}
 
       <ChangeRequestSection bookingId={b.id} data={changes} viewer={viewer} canChangeItself={false} />
 
