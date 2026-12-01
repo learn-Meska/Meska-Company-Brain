@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asDeliveryReport, deliveryOpen, deliveryState, readDeliveryReport } from "../src/lib/delivery";
+import { asDeliveryReport, canReopen, deliveryOpen, deliveryState, isReopened, readDeliveryReport, readReopenReason } from "../src/lib/delivery";
 
 const ok = { attended: "18", topics: "Prompting, agents", engagement: "4", challenges: " Wi-Fi was slow ", follow_up: "", brief: "Good day." };
 
@@ -39,6 +39,27 @@ describe("delivery report", () => {
     expect(asDeliveryReport({ attended: 3, topics: "x", engagement: 2 })).toEqual({ attended: 3, topics: "x", engagement: 2, challenges: "", follow_up: "" });
     expect(asDeliveryReport(null)).toBeNull();
     expect(asDeliveryReport({ topics: "x" })).toBeNull();
+  });
+});
+
+describe("reopening a delivered day", () => {
+  const DONE = "2026-11-10T14:00:00Z";
+  it("only a delivered, confirmed day that still has its trainer can be reopened", () => {
+    expect(canReopen({ status: "confirmed", finished_at: DONE, trainer_id: "t" })).toBe(true);
+    expect(canReopen({ status: "confirmed", finished_at: null, trainer_id: "t" })).toBe(false);
+    expect(canReopen({ status: "cancelled", finished_at: DONE, trainer_id: "t" })).toBe(false);
+    expect(canReopen({ status: "confirmed", finished_at: DONE, trainer_id: null })).toBe(false);
+  });
+  it("is reopened once its report was sent and it isn't delivered any more", () => {
+    expect(isReopened({ status: "confirmed", finished_at: null, brief_submitted_at: DONE })).toBe(true);
+    expect(isReopened({ status: "confirmed", finished_at: DONE, brief_submitted_at: DONE })).toBe(false);
+    expect(isReopened({ status: "confirmed", finished_at: null, brief_submitted_at: null })).toBe(false);
+  });
+  it("needs a note for the trainer", () => {
+    expect(readReopenReason("  Fix the attendance ")).toEqual({ reason: "Fix the attendance" });
+    expect(readReopenReason("  ")).toEqual({ error: expect.stringMatching(/what to change/) });
+    expect(readReopenReason(null)).toEqual({ error: expect.any(String) });
+    expect(readReopenReason("x".repeat(1001))).toEqual({ error: expect.stringMatching(/1000/) });
   });
 });
 

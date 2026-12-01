@@ -17,7 +17,7 @@ import { getSetting } from "@/lib/scoring";
 import { checkAudioFile, checkFile, isAudioPath, safeName } from "@/lib/files";
 import { audit, BOOKING_SELECT, bookingRows, notify, stepFor, trainerRecipient, userById, usersWithRoles, type BookingRow } from "@/lib/notify";
 import { trainingTeam } from "@/lib/team";
-import { deliveryOpen, ENGAGEMENT_LABEL, readDeliveryReport, type DeliveryInput } from "@/lib/delivery";
+import { canReopen, isReopened, deliveryOpen, ENGAGEMENT_LABEL, readDeliveryReport, readReopenReason, type DeliveryInput } from "@/lib/delivery";
 import { FEEDBACK_SOURCE_LABEL, FEEDBACK_TEAM_LABEL, mayDeleteFeedback, RATING_LABEL, readTeamFeedback, seesTeamFeedback } from "@/lib/team-feedback";
 import { editsGrowthTraining, seesDealOf } from "@/lib/team-people";
 import { settleChangeRequests } from "@/lib/change-requests";
@@ -1217,6 +1217,8 @@ export async function submitBrief(bookingId: string, input: DeliveryInput) {
   const audioCount = paths.filter(isAudioPath).length;
   const count = paths.length - audioCount;
   const first = !r.b.finished_at;
+  // reopened by an admin: sent before, and now delivered again
+  const again = isReopened(r.b);
   // Days delivered before audio was required can still update their report without it.
   const now = new Date().toISOString();
   // Submitting the report and audio is what marks the training day as delivered (finished_at).
@@ -1231,16 +1233,16 @@ export async function submitBrief(bookingId: string, input: DeliveryInput) {
   if (error) return { error: friendlyError(error.message) };
   if (!saved?.length) return { error: "This training changed while you were writing the report. Refresh the page and try again." };
   await audit(r.me.id, "brief_submitted", bookingId, { program: title(r.b), attended: report.attended, engagement: report.engagement });
-  const label = first ? "Training delivered" : "Delivery report updated";
+  const label = again ? "Report updated and delivered again" : first ? "Training delivered" : "Delivery report updated";
   await notify(await trainingTeam(r.b, r.me), {
     title: `${label}: ${title(r.b)}`,
     body: `${r.me.full_name} · ${report.attended} attended · engagement ${report.engagement}/5`,
     link: `/dashboard/${bookingId}`,
     email: {
       subject: `${label}: ${title(r.b)} by ${r.me.full_name} — ${report.attended} attended, engagement ${report.engagement}/5`,
-      heading: first ? "A training day was delivered" : "A delivery report was updated",
+      heading: first && !again ? "A training day was delivered" : "A delivery report was updated",
       step: "delivered",
-      intro: `<b>${esc(r.me.full_name)}</b> ${first ? "marked this training day as delivered and sent the delivery report" : "updated the delivery report"}.`,
+      intro: `<b>${esc(r.me.full_name)}</b> ${again ? "updated the delivery report of a reopened training day, which is delivered again" : first ? "marked this training day as delivered and sent the delivery report" : "updated the delivery report"}.`,
       rows: [
         ...bookingRows(r.b),
         ["Attended", String(report.attended)],
@@ -1264,6 +1266,83 @@ export async function submitBrief(bookingId: string, input: DeliveryInput) {
   revalidatePath(`/bookings/${bookingId}`);
   revalidatePath("/dashboard", "layout");
   return { ok: first ? `Marked as delivered. Thank you, your report${audioCount ? " and audio were" : " was"} sent to the team.` : "Report updated and the team was notified." };
+}
+
+/* ---------- Reopen a delivered day (company admins) ---------- */
+
+// Puts delivered days back to "not delivered" so their trainer can edit the report and send it again. The report,
+// its files and the participants' feedback stay. `day` is one day's id, or "all" for every delivered day.
+export async function reopenTraining(fd: FormData) {
+  const me = await requireRole("admin");
+  if (me.real_role !== "admin") return { error: "Only company admins can reopen trainings." };
+  const read = readReopenReason(fd.get("reason"));
+  if ("error" in read) return { error: read.error };
+  const { reason } = read;
+  const [b] = await loadBookings([String(fd.get("id") ?? "")]);
+  if (!b) return { error: "Training not found." };
+  const which = String(fd.get("day") ?? "");
+  const targets = (await trainingDays(b)).filter((d) => canReopen(d) && (which === "all" || d.id === which));
+  if (!targets.length) return { error: "There is no delivered day to reopen. Refresh the page and try again." };
+  const done: BookingRow[] = [];
+  let failure: string | null = null;
+  for (const d of targets) {
+    const { data, error } = await db()
+      .from("bookings")
+      // the trainer is reminded again if they don't send the report
+      .update({ finished_at: null, delivery_reminder_sent_at: null })
+      .eq("id", d.id)
+      .eq("status", "confirmed")
+      .eq("trainer_id", d.trainer_id!)
+      .eq("finished_at", d.finished_at!)
+      .select("id");
+    if (error) {
+      failure = friendlyError(error.message);
+      break;
+    }
+    if (data?.length) done.push({ ...d, finished_at: null });
+  }
+  for (const d of done) {
+    await audit(me.id, "training_reopened", d.id, { program: title(d), trainer: d.trainers?.full_name, reason, delivered_at: targets.find((t) => t.id === d.id)?.finished_at });
+    await notify([await trainerRecipient(d)], {
+      title: `Please update your report: ${trainerTitle(d)}`,
+      body: reason,
+      link: `/me/bookings/${d.id}`,
+      email: {
+        subject: `Action needed: update your report for ${trainerTitle(d)} (${fmtDate(d.date, { day: "numeric", month: "long" })})`,
+        heading: "Your training was reopened",
+        step: stepFor(d),
+        intro: "This training was reopened so you can edit your delivery report. What you sent before is still there.",
+        rows: bookingRows(d, true),
+        content: reason,
+        contentLabel: "What to change",
+        next: ["Open the training and press <b>Edit report and mark as delivered</b> at the top of the page.", "Change what is needed and send it. The training is then delivered again."],
+        button: "Edit the report",
+      },
+    });
+  }
+  if (done.length) {
+    await notify(await trainingTeam(b, me), {
+      title: `${me.full_name} reopened ${b.program_name}`,
+      body: `${done.map((d) => `Day ${d.day_number}`).join(", ")} · ${reason}`,
+      link: `/dashboard/${b.id}`,
+      email: {
+        subject: `Training reopened: ${b.program_name} (${done.map((d) => `Day ${d.day_number}`).join(", ")})`,
+        heading: "A delivered training was reopened",
+        step: stepFor(done[0]),
+        intro: `<b>${esc(me.full_name)}</b> reopened ${done.length === 1 ? "a delivered day" : `${done.length} delivered days`} so the trainer can edit the delivery report. The trainer was told.`,
+        rows: [["Program", esc(b.program_name)], ...done.map((d) => [`Day ${d.day_number}`, `${esc(when(d))} · ${esc(d.trainers?.full_name ?? "")}`] as [string, string])],
+        content: reason,
+        contentLabel: "What to change",
+        next: ["Nothing is needed from you. You're told when the trainer sends the report again."],
+        button: "View the training",
+      },
+    });
+  }
+  refreshTraining();
+  revalidatePath("/me", "layout");
+  if (failure) return { error: done.length ? `${done.length} of ${targets.length} days were reopened. ${failure}` : failure };
+  if (!done.length) return { error: "This training changed in the meantime. Refresh the page and try again." };
+  return { ok: `Reopened ${done.length === 1 ? `Day ${done[0].day_number}` : `${done.length} days`}. The trainer was asked to update the report.` };
 }
 
 /* ---------- Delete a whole training (company admins) ---------- */

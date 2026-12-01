@@ -16,6 +16,8 @@ import { getSetting } from "@/lib/scoring";
 import { cancelBooking, updateContact } from "../actions";
 import { EditTrainingForm } from "@/components/edit-training-form";
 import { DayPicker } from "@/components/day-picker";
+import { ReopenTraining } from "@/components/reopen-training";
+import { canReopen } from "@/lib/delivery";
 import { editsGrowthTraining, seesDealOf } from "@/lib/team-people";
 import { TeamFeedbackCard } from "@/components/team-feedback";
 import { seesTeamFeedback } from "@/lib/team-feedback";
@@ -83,6 +85,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
       )}
       {isNew && <p className="rounded-xl bg-good-bg px-4 py-3 text-sm text-good">Booked. The trainer was emailed and asked to confirm; you&apos;ll be notified when they respond.</p>}
       <Ticket b={b} canUpload={me.role === "admin" && b.status !== "cancelled"} />
+      {me.role === "admin" && me.real_role === "admin" && canReopen(b) && <ReopenTraining id={b.id} days={[{ id: b.id, label: `Day ${b.day_number} · ${fmtDateShort(b.date)}` }]} />}
       {b.deal_id && <DealCard dealId={b.deal_id} bookingId={b.id} showValue={can(me, "te.deal_value") || can(me, "growth.deal_value")} canEditParticipants={can(me, "te.edit") || can(me, "growth.new_deal")} />}
 
       {canPickSupport && <SupportCard bookingId={b.id} roles={{ cofacilitator: supportRole("cofacilitator"), shadower: supportRole("shadower") }} />}

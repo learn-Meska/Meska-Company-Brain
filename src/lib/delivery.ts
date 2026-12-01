@@ -17,12 +17,27 @@ export function deliveryState(b: { status: string; date: string; start_time: str
   return deliveryOpen(b, now, anyTime) ? "ready" : "not_yet";
 }
 
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\r\n/g, "\n").trim().slice(0, max) : "");
+
+// A day a company admin reopened: its report was sent once, and it isn't delivered any more until the trainer sends it again.
+export const isReopened = (b: { status: string; finished_at: string | null; brief_submitted_at: string | null }) => b.status === "confirmed" && !b.finished_at && !!b.brief_submitted_at;
+
+// What an admin may reopen: delivered days that still have the trainer who can edit them.
+export const canReopen = (b: { status: string; finished_at: string | null; trainer_id: string | null }) => b.status === "confirmed" && !!b.finished_at && !!b.trainer_id;
+
+export const REOPEN_MIN = 5;
+export const REOPEN_MAX = 1000;
+export function readReopenReason(v: unknown): { reason: string } | { error: string } {
+  const reason = text(v, REOPEN_MAX + 1);
+  if (reason.length < REOPEN_MIN) return { error: "Tell the trainer what to change." };
+  if (reason.length > REOPEN_MAX) return { error: `Keep it under ${REOPEN_MAX} characters.` };
+  return { reason };
+}
+
 export type DeliveryReport ={ attended: number; topics: string; engagement: number; challenges: string; follow_up: string };
 export type DeliveryInput = { brief?: unknown; attended?: unknown; topics?: unknown; engagement?: unknown; challenges?: unknown; follow_up?: unknown };
 
 export const ENGAGEMENT_LABEL: Record<number, string> = { 1: "Very low", 2: "Low", 3: "Moderate", 4: "High", 5: "Very high" };
-
-const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\r\n/g, "\n").trim().slice(0, max) : "");
 
 // Checks what the trainer typed and returns the clean report, or a message to show them.
 export function readDeliveryReport(input: DeliveryInput): { report: DeliveryReport; brief: string } | { error: string } {
