@@ -91,6 +91,7 @@ Env vars are listed in `.env.example`. `.env.local` is gitignored, and productio
 - `/api/cron/reminders` runs daily from `vercel.json`. It reminds trainers who haven't confirmed after `settings.trainer_response.hours`, sends Training Excellence one digest of the upcoming days that have waited more than a day for a trainer, reminds a trainer once to mark a past confirmed day as delivered (`bookings.delivery_reminder_sent_at`, last 7 days only), and sends availability reminders.
 - `/api/cron/feedback` runs hourly from Supabase pg_cron. It emails each trainer their feedback summary once the form closes.
 - `/api/cron/feedback-reports` runs every 5 minutes from Supabase pg_cron (`sendFeedbackReports()`, see Feedback dashboard).
+- `/api/cron/finance-sheet` is read every 5 minutes by the Apps Script in the Operations finance sheet (`scripts/finance-sheet.gs`, rules in `src/lib/finance-sheet.ts`): one row per B2B deal and month. It has its own key (SHA-256 in `settings.finance_sheet.key_sha256`) and only reads.
 
 **Files.** Uploads go straight from the browser to Supabase Storage through one-time signed upload URLs (`create*Upload` → `record*`/`save*` server actions), so they skip Vercel's body-size limit. The trainer bio PDF (`/trainers/[id]/bio`, built with `@react-pdf/renderer`) reads its fonts from `src/fonts` at runtime, which `next.config.ts` traces into the build.
 
