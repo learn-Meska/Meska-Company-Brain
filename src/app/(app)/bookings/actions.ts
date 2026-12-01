@@ -316,7 +316,7 @@ export async function assignTrainer(assignments: { bookingId: string; trainerId:
     await emailAssignment(b);
   }
   const names = [...new Set(rows.map((b) => b.trainers?.full_name))].join(", ");
-  await notify(await trainingTeam(rows[0], me), {
+  await notify(await trainingTeam(rows[0], me, { keepAdmin: true }), {
     title: `${me.full_name} assigned ${names} to ${rows[0].program_name}`,
     body: rows.map((b) => `Day ${b.day_number}: ${b.trainers?.full_name}`).join(" · "),
     link: `/bookings/${rows[0].id}`,
@@ -683,7 +683,7 @@ export async function editBooking(fd: FormData) {
   const what = changes.filter((c) => c.field !== "Day number" && !(needsTrainer && c.field === "Trainer")).map((c) => c.field.toLowerCase()).join(", ") || "details";
   const dayName = `${fresh.program_name} — Day ${fresh.day_number} (${fmtDate(fresh.date, { weekday: "short", day: "numeric", month: "short" })})`;
   const byGrowth = me.role === "growth";
-  await notify(await trainingTeam(fresh, me), {
+  await notify(await trainingTeam(fresh, me, { keepAdmin: trainerChanged && !!fresh.trainer_id }), {
     title: `${needsTrainer ? "Trainer needed — " : ""}${byGrowth ? "Growth changed" : "Changed"} ${what}: ${dayName}`,
     body: summary,
     link: `/bookings/${id}`,

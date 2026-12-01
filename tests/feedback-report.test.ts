@@ -7,7 +7,7 @@ import { applyFilter, comments, groupBy, readFilter, reportDue, responseTable, s
 const h = vi.hoisted(() => ({
   fake: null as unknown as ReturnType<typeof import("./support/fake-db").createFakeDb>,
   me: { id: "a1", role: "admin" },
-  sent: [] as { to: string[]; subject: string; files: { filename: string; content: Buffer }[] }[],
+  sent: [] as { link?: string; to: string[]; subject: string; files: { filename: string; content: Buffer }[] }[],
 }));
 vi.mock("@/lib/supabase", async () => {
   const real = await vi.importActual<typeof import("@/lib/supabase")>("@/lib/supabase");
@@ -23,8 +23,9 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/notify", () => ({
   audit: async () => {},
-  userWithRole: async (id: string, role: string) => (h.fake.tables.app_users.find((u) => u.id === id && (u.roles as string[]).includes(role)) as { id: string; email: string } | undefined) ?? null,
-  notify: async (to: { email: string }[], n: { email: { subject: string; attachments: { filename: string; content: Buffer }[] } }) => void h.sent.push({ to: to.map((t) => t.email), subject: n.email.subject, files: n.email.attachments }),
+  // TE members need "Get emails", as in the real one
+  usersWithRoles: async (role: string) => h.fake.tables.app_users.filter((u) => (u.roles as string[]).includes(role) && (role === "admin" || u.emails)),
+  notify: async (to: { email: string }[], n: { link?: string; email: { subject: string; attachments: { filename: string; content: Buffer }[] } }) => void (to.length && h.sent.push({ link: n.link, to: to.map((t) => t.email), subject: n.email.subject, files: n.email.attachments })),
 }));
 
 const { sendFeedbackReports } = await import("@/lib/feedback-report-email");
@@ -129,6 +130,12 @@ describe("emails and access", () => {
     expect(h.sent.map((s) => s.subject.slice(0, 12)).sort()).toEqual(["B2B feedback", "B2C feedback"]);
     expect(h.sent.every((s) => s.files[0].filename.endsWith(".xlsx") && s.files[0].content.length > 0)).toBe(true);
     expect(await sendFeedbackReports(now)).toBe(0);
+  });
+  it("also goes to Training Excellence, who get no dashboard link; an admin in Training Excellence gets one copy", async () => {
+    h.fake.tables.app_users.push({ id: "te", email: "te@test", roles: ["approver"], emails: true }, { id: "quiet", email: "quiet@test", roles: ["approver"] }, { id: "both", email: "both@test", roles: ["admin", "approver"], emails: true }, { id: "off", email: "off@test", roles: ["admin"] });
+    await sendFeedbackReports(now);
+    expect(h.sent.slice(0, 2).map((s) => [s.to, !!s.link])).toEqual([[["a1@test", "both@test"], true], [["te@test"], false]]);
+    expect(h.sent.every((s) => s.files.length === 1)).toBe(true);
   });
   it("sends an updated copy when a later answer arrives", async () => {
     await sendFeedbackReports(now);
