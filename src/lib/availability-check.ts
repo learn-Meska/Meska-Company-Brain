@@ -49,7 +49,7 @@ export function daysFromParam(v: unknown): CheckDay[] {
 
 // The assign screen: where a trainer stands for one day. "free" = marked available in every slot the time
 // touches and not booked in any of them; "booked" = taken by another training in one of those slots;
-// "unavailable" = hasn't marked every slot as available. Booked wins, since it is the clearer reason.
+// "unavailable" = hasn't marked every slot as available (Training Excellence can still assign them). Booked wins, since it is the clearer reason.
 export type TrainerDayStatus = "free" | "booked" | "unavailable";
 export function trainerDayStatus(slots: string[], available: Set<string> | undefined, booked: Set<string> | undefined): TrainerDayStatus {
   if (slots.some((s) => booked?.has(s))) return "booked";

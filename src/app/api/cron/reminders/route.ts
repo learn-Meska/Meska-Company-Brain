@@ -78,7 +78,7 @@ export async function GET(request: NextRequest) {
           ...shown.map((b) => [esc(fmtDate(b.date, { weekday: "short", day: "numeric", month: "short" })), `${esc(b.program_name)} — Day ${b.day_number} · ${fmtTime(b.start_time)} – ${fmtTime(b.end_time)}`] as [string, string]),
           ...(n > shown.length ? [["More", `${n - shown.length} more on the dashboard`] as [string, string]] : []),
         ],
-        next: ["Open each training and assign a trainer. If nobody is free, ask a trainer to add the slot to their availability, or agree another date with Growth."],
+        next: ["Open each training and assign a trainer. If nobody marked the slot as available, you can still assign any trainer who isn't booked, or agree another date with Growth."],
         button: "Open the dashboard",
       },
     });

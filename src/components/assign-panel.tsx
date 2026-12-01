@@ -17,7 +17,7 @@ const t12 = (t: string) => {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
 };
 
-const OPTION_NOTE: Record<TrainerDayStatus, string> = { free: "available", booked: "booked", unavailable: "not available" };
+const OPTION_NOTE: Record<TrainerDayStatus, string> = { free: "available", booked: "booked", unavailable: "availability not added" };
 const ORDER: Record<TrainerDayStatus, number> = { free: 0, unavailable: 1, booked: 2 };
 
 // The message next to a day's dropdown, once a trainer is picked.
@@ -25,12 +25,12 @@ function StatusNote({ status, clashDay }: { status: TrainerDayStatus | null; cla
   if (!status) return <span className="text-xs text-faint">Pick a trainer</span>;
   if (clashDay) return <span className="rounded-full bg-bad-bg px-2.5 py-1 text-xs font-medium text-bad">Also picked for Day {clashDay} at the same time</span>;
   if (status === "booked") return <span className="rounded-full bg-bad-bg px-2.5 py-1 text-xs font-medium text-bad">Already booked at this time</span>;
-  if (status === "unavailable") return <span className="rounded-full bg-warn-bg px-2.5 py-1 text-xs font-medium text-warn">Not available at this time</span>;
+  if (status === "unavailable") return <span className="rounded-full bg-warn-bg px-2.5 py-1 text-xs font-medium text-warn">Hasn&apos;t added availability · you can still assign</span>;
   return <span className="rounded-full bg-good-bg px-2.5 py-1 text-xs font-medium text-good">✓ Available</span>;
 }
 
 // Training Excellence assigns a trainer per day from a dropdown of every active trainer. Each day says whether
-// the picked trainer is available, already booked, or hasn't marked that slot; only available picks can be saved.
+// the picked trainer is available, already booked, or hasn't marked that slot; anyone not already booked can be assigned.
 export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePref: boolean }) {
   const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
@@ -70,7 +70,7 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
     return other?.day_number ?? null;
   };
   const picked = data.days.filter((d) => pick[d.id]);
-  const blocked = picked.filter((d) => d.status[pick[d.id]] !== "free" || clashWith(d));
+  const blocked = picked.filter((d) => d.status[pick[d.id]] === "booked" || clashWith(d));
   // Two days at the same date and slot can never share a trainer, so then nobody is "free on every day".
   const daysClash = data.days.some((d, i) => data.days.slice(i + 1).some((o) => sameTimeClash(d, o)));
   const freeEveryDay = daysClash ? [] : data.trainers.filter((t) => data.days.every((d) => d.status[t.id] === "free"));
@@ -125,7 +125,7 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
                 <div>
                   <div className="text-sm font-semibold text-ds-heading">Day {d.day_number}</div>
                   <div className="text-xs text-ds-text">{fmt(d.date)} · {t12(d.start)} – {t12(d.end)}</div>
-                  <div className={`text-xs ${freeCount ? "text-good" : "text-warn"}`}>{freeCount ? `${freeCount} available` : "No trainer available"}</div>
+                  <div className={`text-xs ${freeCount ? "text-good" : "text-warn"}`}>{freeCount ? `${freeCount} available` : "Nobody marked it available"}</div>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -162,7 +162,7 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
         </button>
         {blocked.length > 0 && (
           <span className="text-xs text-bad">
-            Change the trainer for {blocked.map((d) => `Day ${d.day_number}`).join(", ")}: only an available trainer can be assigned.
+            Change the trainer for {blocked.map((d) => `Day ${d.day_number}`).join(", ")}: they are already booked at that time.
           </span>
         )}
         {!blocked.length && multi && picked.length > 0 && picked.length < data.days.length && (

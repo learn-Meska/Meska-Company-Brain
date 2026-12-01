@@ -181,11 +181,11 @@ describe("New deal: refusals leave nothing behind", () => {
     expect(h.fake.writes).toEqual([]);
   });
 
-  it("booking manager: a picked trainer who is no longer free is refused", async () => {
+  it("booking manager: a picked trainer who is already booked is refused", async () => {
     h.me = { id: USER, role: "approver", full_name: "Manager" };
     h.free = [{ id: OTHER_TRAINER, full_name: "Someone else", title: null }];
     const r = await createRequest(await uploadedRequest({ days: [{ ...validRequest().days[0], trainer_id: TRAINER }] }));
-    expect(r.error).toMatch(/no longer available/);
+    expect(r.error).toMatch(/already booked/);
     expect(h.fake.writes).toEqual([]);
   });
 
@@ -232,7 +232,7 @@ describe("New deal: helpers around the form", () => {
     h.me = { id: USER, role: "approver", full_name: "Manager" };
     expect(await requestTrainerOptions({ days: [] })).toEqual({ days: [] });
     expect(await requestTrainerOptions({ days: [{ day_number: 1, date: "2026-11-10", start: "10:00", end: "15:00" }] })).toEqual({
-      days: [[{ id: TRAINER, full_name: "Trainer One", title: "AI coach" }]],
+      days: [[{ id: TRAINER, full_name: "Trainer One", title: "AI coach", available: true }]],
     });
   });
 

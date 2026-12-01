@@ -87,14 +87,14 @@ export async function findForDays(input: { audienceId: string; industryId: strin
 
 /* ---------- New deal: request a training (trainer optional for the booking team) ---------- */
 
-// Active trainers free at that day and time. For now a New deal matches on availability only: no industry,
-// audience level, function or skill filter (the audience is the uploaded participant list).
-async function freeTrainers(d: { date: string; start: string; end: string }) {
-  const r = await searchTrainers({ date: d.date, start: d.start, end: d.end, audienceId: "", functionId: "", industryId: "", skillIds: [] });
-  return r.matches.map((t) => ({ id: t.id, full_name: t.full_name, title: t.title }));
+// Every active trainer not already booked at that day and time, whether or not they marked it as available
+// (available: they did). No industry, audience level, function or skill filter.
+async function openTrainers(d: { date: string; start: string; end: string }) {
+  const r = await searchTrainers({ date: d.date, start: d.start, end: d.end, audienceId: "", functionId: "", industryId: "", skillIds: [], anyAvailability: true });
+  return r.matches.map((t) => ({ id: t.id, full_name: t.full_name, title: t.title, available: r.freeIds?.includes(t.id) ?? true }));
 }
 
-// Request page, booking team only: the trainers free on each day. Growth never gets names here; its form asks
+// Request page, booking team only: the trainers who can be booked on each day. Growth never gets names here; its form asks
 // checkAvailability (src/app/(app)/availability/actions.ts), which answers yes or no.
 export async function requestTrainerOptions(input: { days: { day_number: number; date: string; start: string; end: string }[] }) {
   await requireAccess("te.assign");
@@ -103,7 +103,7 @@ export async function requestTrainerOptions(input: { days: { day_number: number;
     const e = dayError(d);
     if (e) return { error: e };
   }
-  return { days: await Promise.all(input.days.map((d) => freeTrainers(d))) };
+  return { days: await Promise.all(input.days.map((d) => openTrainers(d))) };
 }
 
 // Step 3: a one-time URL to upload the proposal straight to storage, under the uploader's own folder.
@@ -123,15 +123,15 @@ export async function createRequest(input: NewRequest) {
   if (invalid) return { error: invalid };
   const participants = input.participants ?? [];
   // Only the booking team picks a trainer here (Growth's days all go to Training Excellence). A picked trainer
-  // must still be free when the request is sent, and the proposal must really be in storage (the browser
+  // must still not be booked when the request is sent, and the proposal must really be in storage (the browser
   // uploads it first). All days are checked at once.
   const picked = input.days.filter((d) => d.trainer_id);
   const [free, { error: missingFile }] = await Promise.all([
-    Promise.all(picked.map((d) => freeTrainers(d))),
+    Promise.all(picked.map((d) => openTrainers(d))),
     db().storage.from("proposals").createSignedUrl(input.proposal.path, 60),
   ]);
   const gone = picked.find((d, i) => !free[i].some((t) => t.id === d.trainer_id));
-  if (gone) return { error: `Day ${gone.day_number}: that trainer is no longer available. Pick another or leave it to Training Excellence.` };
+  if (gone) return { error: `Day ${gone.day_number}: that trainer is already booked at that time. Pick another or leave it to Training Excellence.` };
   if (missingFile) return { error: "The training outline didn't finish uploading. Upload it again." };
 
   const programName = input.program_name.trim();
@@ -294,6 +294,9 @@ export async function assignTrainer(assignments: { bookingId: string; trainerId:
   if (new Set(assignments.map((a) => a.bookingId)).size !== assignments.length) return { error: "Each day can only get one trainer." };
   const targets = await loadBookings(assignments.map((a) => a.bookingId));
   if (targets.some((b) => b.date < todayISO())) return { error: PAST_DATE + " Change the date first." };
+  // Any active trainer, available or not; the database still refuses a slot they are already booked in.
+  const { data: inactive } = await db().from("trainers").select("id").in("id", [...new Set(assignments.map((a) => a.trainerId))]).eq("active", false);
+  if (inactive?.length) return { error: "That trainer's profile isn't active any more. Pick another one." };
   const done: string[] = [];
   for (const a of assignments) {
     // A fresh assignment starts clean: no reminder sent yet and no comment from a previous trainer.
@@ -456,9 +459,14 @@ export type EditTrainerOption = {
   skills: string[];
   industries: string[];
   current: boolean;
+  available: boolean; // marked this date and time as available
   // free slots that week (this training's own slot counts as free)
   week: { date: string; morning: boolean; evening: boolean }[];
 };
+
+// The trainer already holds these slots (they may have been assigned without marking them as available).
+const sameSlots = (b: BookingRow, w: { date: string; start: string; end: string }) =>
+  w.date === b.date && slotsFor(w.start, w.end).join() === slotsFor(b.start_time.slice(0, 5), b.end_time.slice(0, 5)).join();
 
 function editWhenError(b: BookingRow, input: { date: string; start: string; end: string }) {
   if (!DATE.test(input?.date ?? "") || !TIME.test(input?.start ?? "") || !TIME.test(input?.end ?? "") || input.end <= input.start) return "Check the date and time.";
@@ -482,12 +490,12 @@ export async function editAvailability(bookingId: string, input: { date: string;
   ]);
   return {
     // null when the day has no trainer yet
-    trainerFree: free ? free.matches.some((t) => t.id === b.trainer_id) : null,
+    trainerFree: free ? sameSlots(b, when) || free.matches.some((t) => t.id === b.trainer_id) : null,
     otherFree: others.some((t) => t.id !== b.trainer_id),
   };
 }
 
-// Edit training, booking team only: the trainers free at the new date and time, with their profile summary and
+// Edit training, booking team only: every trainer not already booked at the new date and time, with their profile summary and
 // their free slots that week, so the person editing can keep the trainer or pick another one.
 export async function editTrainerOptions(bookingId: string, input: { date: string; start: string; end: string }) {
   const me = await requireAccess("te.edit");
@@ -495,8 +503,8 @@ export async function editTrainerOptions(bookingId: string, input: { date: strin
   if (!b || !(await mayChange(me, b, "te.edit"))) return { error: "Booking not found." };
   const bad = editWhenError(b, input);
   if (bad) return { error: bad };
-  // Same rule as a New deal: availability only (the audience is the participant list).
-  const r = await searchTrainers({ date: input.date, start: input.start, end: input.end, audienceId: "", functionId: "", industryId: "", skillIds: [], excludeBookingId: b.id });
+  // Same rule as a New deal: anyone not already booked (the audience is the participant list).
+  const r = await searchTrainers({ date: input.date, start: input.start, end: input.end, audienceId: "", functionId: "", industryId: "", skillIds: [], excludeBookingId: b.id, anyAvailability: true });
   const ids = r.matches.map((t) => t.id);
   const days = weekOf(input.date);
   type Slot = { trainer_id: string; date: string; slot: string; booking_id?: string };
@@ -523,9 +531,10 @@ export async function editTrainerOptions(bookingId: string, input: { date: strin
     skills: t.skills.map((s) => s.name).slice(0, 4),
     industries: t.lookups.filter((l) => l.kind === "industry").map((l) => l.name).slice(0, 3),
     current: t.id === b.trainer_id,
+    available: r.freeIds?.includes(t.id) ?? true,
     week: days.map((date) => ({ date, morning: free.has(`${t.id}|${date}|morning`), evening: free.has(`${t.id}|${date}|evening`) })),
   }));
-  // the current trainer first, then by score (searchTrainers already sorts by score)
+  // the current trainer first, then those who marked it available, then by score (searchTrainers sorts)
   trainers.sort((x, y) => Number(y.current) - Number(x.current));
   return { trainers, currentFree: !b.trainer_id || ids.includes(b.trainer_id), week: days };
 }
@@ -557,8 +566,8 @@ export async function editBooking(fd: FormData) {
   }
 
   // The trainer, for the booking team: "keep" (or nothing sent) keeps the current one, "none" leaves the day to
-  // assign later, an id picks a trainer who must be free at the new date and time.
-  // Growth never picks: the trainer stays, unless they aren't free at the new date and time, in which case the
+  // assign later, an id picks a trainer who must not be booked at the new date and time (marking it available isn't needed).
+  // Growth never picks: the trainer stays, unless they aren't free in the new slots, in which case the
   // day goes back to Training Excellence to assign someone.
   const pick = String(fd.get("trainer_id") ?? "keep");
   const growthOnly = !can(me, "te.edit");
@@ -572,15 +581,15 @@ export async function editBooking(fd: FormData) {
   }
   const timeChanged = next.date !== b.date || next.start_time.slice(0, 5) !== b.start_time.slice(0, 5) || next.end_time.slice(0, 5) !== b.end_time.slice(0, 5);
   let released = false;
-  if (trainerId && (trainerId !== b.trainer_id || timeChanged)) {
-    const r = await searchTrainers({ date: next.date, start: next.start_time, end: next.end_time, audienceId: "", functionId: "", industryId: "", skillIds: [], excludeBookingId: b.id });
+  if (trainerId && (trainerId !== b.trainer_id || (timeChanged && !sameSlots(b, { date: next.date, start: next.start_time, end: next.end_time })))) {
+    const r = await searchTrainers({ date: next.date, start: next.start_time, end: next.end_time, audienceId: "", functionId: "", industryId: "", skillIds: [], excludeBookingId: b.id, anyAvailability: !growthOnly });
     if (!r.matches.some((t) => t.id === trainerId)) {
       if (!growthOnly)
         return {
           error:
             trainerId !== b.trainer_id
-              ? "That trainer isn't free at this date and time any more. Pick another one."
-              : `${b.trainers?.full_name ?? "The trainer"} isn't free at the new date and time. Pick another trainer from the list.`,
+              ? "That trainer is already booked at this date and time. Pick another one."
+              : `${b.trainers?.full_name ?? "The trainer"} is already booked at the new date and time. Pick another trainer from the list.`,
         };
       trainerId = null;
       released = true;

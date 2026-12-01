@@ -12,7 +12,7 @@ const WEEKDAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const dayLabel = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
 // Edit one training day.
-// Booking team (pickTrainer): whenever the date or time is filled in, the trainers free at that moment are listed
+// Booking team (pickTrainer): whenever the date or time is filled in, every trainer not already booked at that moment is listed
 // with their profile and their free slots that week, to keep the trainer or pick another one.
 // Growth: no trainer list. It only sees whether the assigned trainer can make the new date and time; if not, the
 // day goes back to Training Excellence to assign someone.
@@ -125,12 +125,12 @@ export function EditTrainingForm({
       <div className="space-y-2 sm:col-span-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <label className="label mb-0">Trainer</label>
-          <span className="text-xs text-muted">Free at {changedTime ? "the new" : "this"} date and time · profile and free slots that week</span>
+          <span className="text-xs text-muted">Not booked at {changedTime ? "the new" : "this"} date and time · profile and free slots that week</span>
         </div>
         {!ready ? (
-          <p className="text-xs text-muted">Fill in the date and time to see the available trainers.</p>
+          <p className="text-xs text-muted">Fill in the date and time to see the trainers.</p>
         ) : !loaded ? (
-          <p className="text-xs text-muted">Finding available trainers…</p>
+          <p className="text-xs text-muted">Finding trainers…</p>
         ) : loaded.error ? (
           <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn">{loaded.error}</p>
         ) : (
@@ -143,7 +143,7 @@ export function EditTrainingForm({
                   <Choice checked={pick === "keep"} onPick={() => setPick("keep")} title={`Keep ${current.name}`} hint="Still free at this date and time." />
                 )
               ) : (
-                <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn"><b>{current.name}</b> isn&apos;t free at this date and time. Choose another trainer or leave the day to assign later.</p>
+                <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn"><b>{current.name}</b> is already booked at this date and time. Choose another trainer or leave the day to assign later.</p>
               )
             )}
             {others.length > 0 && <div className="pt-1 text-xs font-semibold uppercase tracking-wider text-muted">{current ? "Or switch to" : "Choose a trainer"} ({others.length})</div>}
@@ -153,7 +153,7 @@ export function EditTrainingForm({
               ))}
             </div>
             {!others.length && !(current && loaded.currentFree) && (
-              <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn">No trainer is free at this date and time. Try another date or time.</p>
+              <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn">Every trainer is already booked at this date and time. Try another date or time.</p>
             )}
             <Choice checked={pick === "none"} onPick={() => setPick("none")} title="Assign later" hint="The day goes back to “Needs a trainer”." />
           </div>
@@ -188,6 +188,7 @@ function TrainerCard({ t, checked, onPick, canViewProfiles, label }: { t: EditTr
           <span className="flex flex-wrap items-center gap-1.5">
             <span className="text-sm font-semibold text-ds-heading">{label ?? t.full_name}</span>
             {t.current && <span className="badge bg-ice text-royal-deep">Current trainer</span>}
+            {!t.available && <span className="badge bg-warn-bg text-warn">Availability not added</span>}
             {t.tier && <span className="badge" style={{ background: `${t.tier.color}22`, color: t.tier.color }}>{t.tier.name}</span>}
           </span>
           {t.title && <span className="block truncate text-xs text-muted">{t.title}</span>}
