@@ -13,6 +13,7 @@ import {
   ledTeam,
   memberChangeError,
   portalOf,
+  calendarHref,
   seesCalendar,
   TEAMS,
   withoutTeam,
@@ -254,11 +255,23 @@ describe("calendar", () => {
     expect(seesCalendar(member("growth"))).toBe(true);
     expect(seesCalendar(growthLead)).toBe(true);
   });
-  it("still needs an access in Training Excellence, and stays closed to content and trainers", () => {
+  it("still needs an access in Training Excellence, and stays closed to trainers", () => {
     expect(seesCalendar(member("approver"))).toBe(false);
     expect(seesCalendar(member("approver", ["te.find"]))).toBe(true);
     expect(seesCalendar(companyAdmin)).toBe(true);
-    expect(seesCalendar(member("content", ["content.view"]))).toBe(false);
     expect(seesCalendar(member("trainer"))).toBe(false);
+  });
+  it("is open to everyone in Content, whose cards open the content request only", () => {
+    const b = { id: "b1", deal_id: "d1", created_by: "g1" };
+    expect(seesCalendar(member("content"))).toBe(true);
+    expect(calendarHref(member("content", ["content.view"]), b, null)).toBe("/content/d1");
+    expect(calendarHref(member("content", ["content.view"]), { ...b, deal_id: null }, null)).toBeNull();
+    expect(calendarHref(member("content"), b, null)).toBeNull();
+  });
+  it("links Growth to the bookings it can open, and admins to any", () => {
+    const b = { id: "b1", deal_id: "d1", created_by: "g1" };
+    expect(calendarHref(member("growth"), b, ["g1"])).toBe("/bookings/b1");
+    expect(calendarHref(member("growth"), b, ["g2"])).toBeNull();
+    expect(calendarHref(companyAdmin, b, null)).toBe("/bookings/b1");
   });
 });

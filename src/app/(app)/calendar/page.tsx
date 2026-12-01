@@ -6,7 +6,7 @@ import { db } from "@/lib/supabase";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 import { todayISO } from "@/lib/format";
 import { growthOwnerIds } from "@/lib/team-people";
-import { seesCalendar } from "@/lib/team-access";
+import { calendarHref, seesCalendar } from "@/lib/team-access";
 import { isSegment, SEGMENT_LABEL, SEGMENTS, segmentOf, type Segment } from "@/lib/segment";
 
 export default async function CalendarPage({ searchParams }: PageProps<"/calendar">) {
@@ -25,7 +25,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const picked = typeof trainer === "string" && trainer ? trainer : "";
   if (picked) q = q.eq("trainer_id", picked);
   // Everyone who gets here sees every training. Growth only opens the ones in its bookings list: its own, a team
-  // leader's members', or all for the portal admin (null); the other cards are not links.
+  // leader's members', or all for the portal admin (null); Content opens content requests. The other cards are not links (calendarHref).
   const owners = await growthOwnerIds(me);
   // With one trainer picked, admins and booking managers see the days they marked available that still have a
   // free slot (today onwards). Growth only sees booked dates.
@@ -68,7 +68,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       grid={grid}
       bookings={shown}
       tag={(b) => SEGMENT_LABEL[segmentFor(b)]}
-      href={(b) => (!owners || (b.created_by && owners.includes(b.created_by)) ? `/bookings/${b.id}` : null)}
+      href={(b) => calendarHref(me, b, owners)}
       title={(b) => `${b.program_name} - Day ${b.day_number}`}
       qs={qs}
       available={showFree ? available : undefined}
