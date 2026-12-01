@@ -3,7 +3,7 @@
 
 export const PHASES = [
   { key: "contracting", label: "Contracting", hint: "Pay agreed. NDA, non-compete and client protection signed." },
-  { key: "upskilling", label: "Upskilling", hint: "Omar's 4-day AI intensive, run in waves. Part-timers get a refresher." },
+  { key: "upskilling", label: "Upskilling", hint: "4-day AI intensive, run in waves. Part-timers get a refresher." },
   { key: "shadowing", label: "Shadowing", hint: "3 sessions with a Meska trainer." },
   { key: "co_facilitating", label: "Co-facilitating", hint: "Optional." },
   { key: "active", label: "Active", hint: "Delivering as a Meska trainer." },
@@ -19,11 +19,11 @@ export function phaseAround(p: Phase): { prev: Phase | null; next: Phase | null 
   return { prev: PHASES[i - 1]?.key ?? null, next: PHASES[i + 1]?.key ?? null };
 }
 
-type Person = { active: boolean; phase: string; also_shadowing: boolean };
+type Person = { active: boolean; phase: string };
 // Co-facilitator: anyone Active, or in the Co-facilitating phase.
 export const canCofacilitate = (t: Person) => t.active && (t.phase === "active" || t.phase === "co_facilitating");
-// Shadower: anyone Active or in the Shadowing phase, or shadowing alongside their main phase.
-export const canShadow = (t: Person) => t.active && (t.phase === "active" || t.phase === "shadowing" || t.also_shadowing);
+// Shadower: anyone Active or in the Shadowing phase.
+export const canShadow = (t: Person) => t.active && (t.phase === "active" || t.phase === "shadowing");
 
 // The optional people on a training day besides its trainer.
 export const SUPPORT_ROLES = ["cofacilitator", "shadower"] as const;
@@ -49,7 +49,7 @@ export const SUPPORT = {
     doing: "shadowing",
     verb: "shadow",
     role: "you attend with the trainer and don't deliver it.",
-    who: "Trainers who are Active, in the Shadowing phase, or also shadowing.",
+    who: "Trainers who are Active or in the Shadowing phase.",
     fits: canShadow,
   },
 } as const;

@@ -28,7 +28,7 @@ export default async function EditTrainerPage({ params, searchParams }: PageProp
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="h1">{t.full_name}</h1>
-          <PhaseBadge phase={t.phase} alsoShadowing={t.also_shadowing} />
+          <PhaseBadge phase={t.phase} />
           <TierBadge tier={t.tier} />
           <span className="badge bg-surface2">Total {t.total}</span>
         </div>

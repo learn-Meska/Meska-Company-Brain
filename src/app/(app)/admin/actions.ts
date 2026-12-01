@@ -518,26 +518,22 @@ export async function saveTrainerScores(fd: FormData) {
   return { ok: "Scores saved. Total and tier are updated." };
 }
 
-// Admins and Training Excellence: move a trainer along the onboarding line, or mark them as shadowing alongside it.
+// Admins and Training Excellence: move a trainer along the onboarding line.
 export async function setTrainerPhase(fd: FormData) {
   const me = await requireTrainerManager();
   const id = str(fd, "id");
   const phase = str(fd, "phase");
   const from = str(fd, "from");
-  const along = str(fd, "also_shadowing");
   if (!isUuid(id)) return { error: "Trainer not found." };
   if (!isPhase(phase) || !isPhase(from)) return { error: "Choose the phase again." };
-  // In the Shadowing phase itself "alongside" means nothing, so it is cleared.
-  const update = { phase, ...(phase === "shadowing" ? { also_shadowing: false } : along ? { also_shadowing: along === "on" } : {}) };
   // Only if nobody moved them in the meantime.
-  const { data, error } = await db().from("trainers").update(update).eq("id", id).eq("phase", from).select("full_name");
+  const { data, error } = await db().from("trainers").update({ phase }).eq("id", id).eq("phase", from).select("full_name");
   if (error) return failed("setTrainerPhase", error);
   const t = (data ?? [])[0] as { full_name: string } | undefined;
   if (!t) return { error: "This trainer's phase changed in the meantime. Refresh the page." };
-  await audit(me.id, "trainer_phase_set", null, { trainer: t.full_name, from: phaseLabel(from), to: phaseLabel(phase), ...(along ? { also_shadowing: along === "on" } : {}) });
+  await audit(me.id, "trainer_phase_set", null, { trainer: t.full_name, from: phaseLabel(from), to: phaseLabel(phase) });
   for (const p of ["/trainers", `/trainers/${id}`, `/trainers/${id}/edit`]) revalidatePath(p);
-  if (phase !== from) return { ok: `${t.full_name} moved to ${phaseLabel(phase)}.` };
-  return { ok: along === "on" ? `${t.full_name} can now shadow trainings.` : `${t.full_name} no longer shadows trainings.` };
+  return { ok: `${t.full_name} moved to ${phaseLabel(phase)}.` };
 }
 
 // Admins and Training Excellence: set a trainer's tier by hand, or empty to follow the score again.

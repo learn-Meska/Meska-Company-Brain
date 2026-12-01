@@ -36,8 +36,8 @@ export function supportLines(b: Who, names: Map<string, string>): [string, strin
 export async function supportError(d: { id: string; date: string; slots: string[] }, role: SupportRole, id: string, others: (string | null)[]) {
   const { label, fits, who } = SUPPORT[role];
   if (others.includes(id)) return "One person can't have two roles on the same day.";
-  const { data } = await db().from("trainers").select("full_name, active, phase, also_shadowing").eq("id", id).maybeSingle();
-  const t = data as { full_name: string; active: boolean; phase: string; also_shadowing: boolean } | null;
+  const { data } = await db().from("trainers").select("full_name, active, phase").eq("id", id).maybeSingle();
+  const t = data as { full_name: string; active: boolean; phase: string } | null;
   if (!t) return `Choose the ${label.toLowerCase()} again.`;
   if (!fits(t)) return `${t.full_name} can't be the ${label.toLowerCase()}. ${who}`;
   if (await isBooked(id, d)) return `${t.full_name} is already booked at that time.`;

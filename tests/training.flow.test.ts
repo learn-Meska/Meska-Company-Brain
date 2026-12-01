@@ -138,8 +138,8 @@ describe("shadowers", () => {
   const pickShadow = (id: string, who: string) => setSupport(form({ id, role: "shadower", trainer: who }));
   beforeEach(() => {
     h.fake.tables.trainers.push(
-      { id: SHADOW, full_name: "Shadow One", email: "shadow@example.com", user_id: null, active: true, phase: "shadowing", also_shadowing: false },
-      { id: SENIOR, full_name: "Senior", email: "senior@example.com", user_id: null, active: true, phase: "upskilling", also_shadowing: false },
+      { id: SHADOW, full_name: "Shadow One", email: "shadow@example.com", user_id: null, active: true, phase: "shadowing" },
+      { id: SENIOR, full_name: "Senior", email: "senior@example.com", user_id: null, active: true, phase: "upskilling" },
     );
     h.fake.tables.booking_locks = [];
     for (const d of h.fake.tables.bookings) d.slots = ["morning"];
@@ -172,10 +172,6 @@ describe("shadowers", () => {
     expect(await pickShadow(LAST_DAY, "")).toEqual({ ok: expect.stringMatching(/removed/) });
     expect(row(LAST_DAY)).toMatchObject({ shadower_id: null });
     expect(h.notified.map((n) => n.title)).toEqual(["You're shadowing: AI in HR — Day 3", "You're no longer shadowing: AI in HR — Day 3"]);
-  });
-  it("someone shadowing alongside their main phase counts too", async () => {
-    h.fake.tables.trainers.find((t) => t.id === SENIOR)!.also_shadowing = true;
-    expect(await pickShadow(LAST_DAY, SENIOR)).toEqual({ ok: expect.stringMatching(/will shadow/) });
   });
   it("only Training Excellence and admins choose; delivered days don't change", async () => {
     expect(await pickShadow(DONE_DAY, SHADOW)).toEqual({ error: expect.stringMatching(/before the training day/) });

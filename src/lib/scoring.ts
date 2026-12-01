@@ -25,7 +25,6 @@ export type TrainerProfile = {
   thought_leadership: string | null;
   active: boolean;
   phase: string; // src/lib/phase.ts
-  also_shadowing: boolean;
   invited_at: string | null;
   skills: { id: string; name: string }[];
   lookups: { id: string; kind: "audience" | "function" | "industry"; name: string }[];
