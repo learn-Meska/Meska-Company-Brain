@@ -2,10 +2,11 @@ import type { Summary } from "@/lib/feedback";
 import { fmtNps } from "@/lib/survey";
 
 // Everything participants answered for one training day: the NPS, then each question of the form.
-export function FeedbackResults({ fb }: { fb: Summary }) {
+// showNps: off where the page already shows the NPS itself.
+export function FeedbackResults({ fb, showNps = true }: { fb: Summary; showNps?: boolean }) {
   return (
     <div className="space-y-4">
-      <div className="stat-hot rounded-xl p-4 text-white">
+      {showNps && <div className="stat-hot rounded-xl p-4 text-white">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="text-3xl font-semibold tabular-nums">{fmtNps(fb.nps)}</div>
@@ -15,7 +16,7 @@ export function FeedbackResults({ fb }: { fb: Summary }) {
             {fb.promoters} promoters · {fb.passives} passives · {fb.detractors} detractors
           </div>
         </div>
-      </div>
+      </div>}
       {fb.questions.map((q) => (
         <div key={`${q.id}:${q.type}`} className="rounded-xl border border-ds-border bg-ds-surface p-4">
           <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
