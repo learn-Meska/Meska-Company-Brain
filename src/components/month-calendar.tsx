@@ -5,11 +5,13 @@ import type { BookingRow } from "@/lib/notify";
 import { MonthPicker } from "@/components/calendar-filters";
 import { b2cNote, B2C_STATUS, type B2CStatus } from "@/lib/b2c";
 import { SUPPORT, SUPPORT_ROLES } from "@/lib/phase";
+import { FeedbackShare } from "@/components/feedback-share";
 import { offersB2CQr } from "@/lib/b2c-feedback";
 
 // A B2C session uploaded on /admin/b2c (table b2c_sessions), shown beside the bookings.
 export type B2CCard = {
   id: string;
+  feedback_token: string;
   program: string;
   cohort: string;
   session: string;
@@ -22,7 +24,7 @@ export type B2CCard = {
   delivered: boolean;
   format: string;
 };
-export const B2C_CARD_SELECT = "id, program, cohort, session, date, start_time, end_time, location, trainer_name, status, delivered, format";
+export const B2C_CARD_SELECT = "id, feedback_token, program, cohort, session, date, start_time, end_time, location, trainer_name, status, delivered, format";
 
 export const NOTE: Record<string, string> = {
   needs_trainer: "bg-[#FDE2EC] border-[#F4A9C4]",
@@ -83,6 +85,7 @@ export function MonthCalendar({
   notice,
   sessions = [],
   b2cQr = false,
+  siteUrl,
   people,
   helping,
 }: {
@@ -107,6 +110,8 @@ export function MonthCalendar({
   sessions?: B2CCard[];
   // show the feedback QR download on upcoming confirmed B2C sessions (booking team, or the trainer's own calendar)
   b2cQr?: boolean;
+  // the site's address, for the feedback link on those cards
+  siteUrl?: string;
   // trainer id -> name, for the "Co-facilitator" and "Shadower" lines of a day that has them
   people?: Map<string, string>;
   // the viewer's own calendar: days they only co-facilitate or shadow (labelled, with the trainer's name)
@@ -200,11 +205,7 @@ export function MonthCalendar({
                       {showTrainer && <div><b>Trainer:</b> {x.trainer_name ?? <i>needs a trainer</i>}</div>}
                       <div><b>Time:</b> {fmtTime(x.start_time)} - {fmtTime(x.end_time)}</div>
                       <div className="truncate"><b>Location:</b> {x.location ?? (x.format === "online" ? "Online" : "")}</div>
-                      {b2cQr && offersB2CQr(x, today) && (
-                        <a href={`/b2c/${x.id}/qr`} className="mt-1 inline-block rounded-full bg-navy px-2 py-0.5 text-[9.5px] font-semibold text-white hover:bg-blue" title="Download the feedback QR code for this session">
-                          Feedback QR
-                        </a>
-                      )}
+                      {b2cQr && offersB2CQr(x, today) && siteUrl && <div className="mt-1"><FeedbackShare size="sm" url={`${siteUrl}/f/${x.feedback_token}`} qrHref={`/b2c/${x.id}/qr`} /></div>}
                     </div>
                   ))}
                 </div>

@@ -3,9 +3,10 @@ import type { ReactNode } from "react";
 import { DownloadButton, MaterialUploader } from "@/components/booking-ui";
 import { DeliveryDialog } from "@/components/delivery-dialog";
 import { FeedbackDialog } from "@/components/feedback-dialog";
+import { FeedbackShare } from "@/components/feedback-share";
 import { FeedbackResults } from "@/components/feedback-results";
 import { DeliveryReportCard } from "@/components/delivery-report";
-import { BuildingIcon, CalendarIcon, CheckIcon, DownloadIcon, LayersIcon, PenIcon, UsersIcon } from "@/components/icons";
+import { BuildingIcon, CalendarIcon, CheckIcon, LayersIcon, PenIcon, UsersIcon } from "@/components/icons";
 import { asDeliveryReport, deliveryState, isReopened } from "@/lib/delivery";
 import { StatusBadge } from "@/components/status";
 import { db } from "@/lib/supabase";
@@ -186,11 +187,6 @@ export async function Ticket({ b, canUpload, trainerView = false }: { b: Booking
                 <CheckIcon size={16} /> Mark as delivered <span className="text-xs">· opens {startsLabel}</span>
               </span>
             )}
-            {qr && (
-              <a href={`/bookings/${b.id}/qr`} className="ds-btn ds-btn-primary">
-                <DownloadIcon size={16} /> Feedback QR code
-              </a>
-            )}
             {fb && (
               <FeedbackDialog count={fb.count} subtitle={`Day ${b.day_number} · ${fmtDate(b.date)} · ${feedbackClosed ? "Closed" : alwaysOpen ? "Open any time" : `Open until ${closeLabel}`}`}>
                 <div className="space-y-4">
@@ -210,6 +206,7 @@ export async function Ticket({ b, canUpload, trainerView = false }: { b: Booking
                 </div>
               </FeedbackDialog>
             )}
+            {qr && <FeedbackShare url={feedbackUrl} qrHref={`/bookings/${b.id}/qr`} />}
             {trainerView && active && (
               <>
                 <a href={`/bookings/${b.id}/ics`} className={GHOST}>

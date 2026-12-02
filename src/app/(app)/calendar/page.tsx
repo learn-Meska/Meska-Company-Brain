@@ -1,3 +1,4 @@
+import { siteUrl } from "@/lib/email";
 import { B2C_CARD_SELECT, MonthCalendar, monthGrid, type B2CCard } from "@/components/month-calendar";
 import { ParamSelect } from "@/components/calendar-filters";
 import { redirect } from "next/navigation";
@@ -78,6 +79,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       params={params}
       people={new Map(trainerOptions.map((t) => [t.id, t.full_name]))}
       sessions={sessions}
+      siteUrl={siteUrl()}
       b2cQr={can(me, "te.dashboard")}
       notice={seg && !shown.length && !sessions.length ? `No ${SEGMENT_LABEL[seg]} trainings in ${grid.first.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}.` : undefined}
       toolbar={

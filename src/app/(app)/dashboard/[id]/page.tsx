@@ -21,6 +21,9 @@ import { getDealInfo } from "@/lib/deal-info";
 import { canReopen, isReopened } from "@/lib/delivery";
 import { isAudioPath } from "@/lib/files";
 import { fmtDate, fmtDateTime, fmtTime, isUuid, todayISO } from "@/lib/format";
+import { FeedbackShare } from "@/components/feedback-share";
+import { siteUrl } from "@/lib/email";
+import { takesFeedback } from "@/lib/feedback-mode";
 import { supportLines, supportNames } from "@/lib/support";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 import { getSetting } from "@/lib/scoring";
@@ -154,7 +157,7 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
         <h2 className="h2 px-5 pb-3 pt-5">Training days</h2>
         <table className="table">
           <thead>
-            <tr><th>Day</th><th>Date and time</th><th>Trainer</th><th>Status</th><th>Delivered</th><th>Brief</th><th>Audio</th><th>Feedback</th></tr>
+            <tr><th>Day</th><th>Date and time</th><th>Trainer</th><th>Status</th><th>Delivered</th><th>Brief</th><th>Audio</th><th>Feedback</th><th>Feedback form</th></tr>
           </thead>
           <tbody>
             {days.map((d) => {
@@ -169,6 +172,7 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
                   <td className="text-sm">{d.brief_submitted_at ? "Added" : <span className="text-muted">—</span>}</td>
                   <td className="text-sm">{files.some((m) => m.booking_id === d.id && isAudioPath(m.file_path)) ? "Added" : <span className="text-muted">—</span>}</td>
                   <td className="text-sm tabular-nums">{f.count ? `${fmtNps(f.score)} · ${f.count}` : <span className="text-muted">—</span>}</td>
+                  <td>{takesFeedback(d.status) ? <FeedbackShare size="sm" url={`${siteUrl()}/f/${d.feedback_token}`} qrHref={`/bookings/${d.id}/qr`} /> : <span className="text-xs text-muted">Once confirmed</span>}</td>
                 </tr>
               );
             })}

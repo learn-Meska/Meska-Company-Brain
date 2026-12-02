@@ -1,3 +1,4 @@
+import { siteUrl } from "@/lib/email";
 import { B2C_CARD_SELECT, MonthCalendar, monthGrid, type B2CCard } from "@/components/month-calendar";
 import { requireTrainer } from "@/lib/auth";
 import { db } from "@/lib/supabase";
@@ -46,6 +47,7 @@ export default async function MyCalendarPage({ searchParams }: PageProps<"/me/ca
       showTrainer={false}
       sessions={(b2c ?? []) as B2CCard[]}
       b2cQr
+      siteUrl={siteUrl()}
       qs={(mo) => `/me/calendar?m=${mo}`}
       path="/me/calendar"
     />

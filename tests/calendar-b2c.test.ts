@@ -9,6 +9,7 @@ const { MonthCalendar, monthGrid } = await import("@/components/month-calendar")
 
 const session = {
   id: "s1",
+  feedback_token: "tok-s1",
   program: "AI Copilot Diploma",
   cohort: "W16",
   session: "Onboarding",
@@ -62,5 +63,16 @@ describe("calendar cards a viewer can't open", () => {
     expect(html).toContain('href="/bookings/mine"');
     expect(html).not.toContain("/bookings/other");
     expect(html).toContain("Training other");
+  });
+});
+
+describe("B2C feedback link on the calendar", () => {
+  it("offers the link and QR code on an upcoming confirmed session", () => {
+    const html = renderToStaticMarkup(
+      MonthCalendar({ grid: monthGrid("2099-11"), bookings: [], href: () => null, title: () => "", qs: () => "", path: "/calendar", b2cQr: true, siteUrl: "https://example.test", sessions: [{ ...session, date: "2099-11-07", status: "confirmed" }] }),
+    );
+    expect(html).toContain("Copy link");
+    expect(html).toContain("https://example.test/f/tok-s1");
+    expect(html).toContain('href="/b2c/s1/qr"');
   });
 });
