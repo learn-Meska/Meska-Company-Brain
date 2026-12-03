@@ -355,9 +355,9 @@ export function cleanLogo(src: Uint8Array | Buffer, w: number, h: number) {
 
 // The client's logo next to Meska's: about the same visual weight (area) as the Meska logo in the top left,
 // within limits so a square logo isn't too tall and a long one isn't too wide. Sizes in PDF points.
-export const LOGO_AREA = 5600;
-export const LOGO_MAX_W = 190;
-export const LOGO_MAX_H = 62;
+export const LOGO_AREA = 8000;
+export const LOGO_MAX_W = 210;
+export const LOGO_MAX_H = 72;
 export function logoSize(w: number, h: number) {
   const aspect = w / h;
   let width = Math.sqrt(LOGO_AREA * aspect);
