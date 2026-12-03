@@ -183,6 +183,20 @@
     "created_at"
   ],
   "buckets": [
-    "proposals"
+    "proposals",
+    "certificates"
+  ],
+  "training_certificates": [
+    "training_key",
+    "logo_path",
+    "logo_name",
+    "names",
+    "line1",
+    "line2",
+    "ready_sent_at",
+    "ready_signature",
+    "missing_sent_on",
+    "updated_by",
+    "updated_at"
   ]
 }

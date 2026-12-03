@@ -19,7 +19,14 @@ const nextConfig: NextConfig = {
     ];
   },
   // the bio PDF reads its fonts from disk at runtime
-  outputFileTracingIncludes: { "/trainers/[id]/bio": ["./src/fonts/**"] },
+  outputFileTracingIncludes: {
+    "/trainers/[id]/bio": ["./src/fonts/**"],
+    // the certificates PDF reads its font and background from disk
+    "/bookings/[id]/certificates": ["./src/fonts/**", "./src/assets/**"],
+    "/api/cron/reminders": ["./src/fonts/**", "./src/assets/**"],
+    "/dashboard/[id]": ["./src/fonts/**", "./src/assets/**"],
+    "/bookings/[id]": ["./src/fonts/**", "./src/assets/**"],
+  },
   turbopack: {
     rules: {
       "*.css": {

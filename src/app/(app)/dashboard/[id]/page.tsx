@@ -6,6 +6,7 @@ import { DownloadButton } from "@/components/booking-ui";
 import { DealCard } from "@/components/deal-card";
 import { DeliveryReportCard } from "@/components/delivery-report";
 import { TeamFeedbackCard } from "@/components/team-feedback";
+import { CertificatesCard } from "@/components/certificates";
 import { seesTeamFeedback } from "@/lib/team-feedback";
 import { DeleteTraining } from "@/components/delete-training";
 import { ReopenTraining } from "@/components/reopen-training";
@@ -202,6 +203,8 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
       <ChangeRequestSection bookingId={b.id} data={changes} viewer={viewer} canChangeItself={false} />
 
       {seesTeamFeedback(me.role) && <TeamFeedbackCard booking={b} me={me} />}
+
+      {can(me, "te.edit") && <CertificatesCard booking={b} />}
 
       <section className="card space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

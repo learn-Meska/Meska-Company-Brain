@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/supabase";
 import { cronAuthorized } from "@/lib/cron";
+import { runCertificates } from "@/lib/certificates";
 import { esc, retryFailedEmails } from "@/lib/email";
 import { deadlineDay, fmtDate, fmtTime, ordinal, todayISO, trainerTitle } from "@/lib/format";
 import { getSetting } from "@/lib/scoring";
@@ -144,5 +145,8 @@ export async function GET(request: NextRequest) {
       out.availabilityReminders++;
     }
   }
-  return NextResponse.json({ ...out, retried: await retryFailedEmails() });
+  // Certificates of completion: emailed when ready, or what's missing, near each training's last day.
+  const certificates = await runCertificates().catch((e) => (console.error("[certificates]", e), { error: true }));
+
+  return NextResponse.json({ ...out, certificates, retried: await retryFailedEmails() });
 }

@@ -1,0 +1,220 @@
+import "server-only";
+import { createHash } from "crypto";
+import { renderCertificates } from "./certificate-pdf";
+import {
+  DEFAULT_CERTIFICATES,
+  LEAD_DAYS,
+  cleanNames,
+  daysUntil,
+  fillLine,
+  inWindow,
+  missingParts,
+  readyBy,
+  trainingKey,
+  type CertificateSettings,
+} from "./certificate";
+import { esc } from "./email";
+import { fmtDate, todayISO } from "./format";
+import { notify, userById } from "./notify";
+import { getSetting } from "./scoring";
+import { db } from "./supabase";
+
+export const BUCKET = "certificates";
+const DEAD = ["cancelled", "rejected"];
+
+type Day = { id: string; deal_id: string | null; batch_id: string | null; program_name: string; date: string; day_number: number; status: string };
+type Row = {
+  training_key: string;
+  logo_path: string | null;
+  logo_name: string | null;
+  names: string[] | null;
+  line1: string | null;
+  line2: string | null;
+  ready_sent_at: string | null;
+  ready_signature: string | null;
+  missing_sent_on: string | null;
+};
+const ROW = "training_key, logo_path, logo_name, names, line1, line2, ready_sent_at, ready_signature, missing_sent_on";
+const DAY = "id, deal_id, batch_id, program_name, date, day_number, status";
+
+export async function certificateSettings(): Promise<CertificateSettings> {
+  return { ...DEFAULT_CERTIFICATES, ...(await getSetting<Partial<CertificateSettings>>("certificates", {})) };
+}
+
+export type TrainingCertificates = {
+  key: string;
+  dealId: string | null;
+  program: string;
+  bookingId: string; // first live day, for links
+  days: number;
+  lastDate: string | null;
+  names: string[];
+  namesFromDeal: boolean;
+  logo: { path: string; name: string } | null;
+  ownLine1: string | null;
+  ownLine2: string | null;
+  line1: string; // filled in
+  line2: string;
+  row: Row | null;
+  settings: CertificateSettings;
+};
+
+// Everything the certificates of one training need, from any of its days.
+export async function trainingCertificates(day: Pick<Day, "id" | "deal_id" | "batch_id">): Promise<TrainingCertificates | null> {
+  const key = trainingKey(day);
+  const q = db().from("bookings").select(DAY);
+  const { data } = await (day.deal_id ? q.eq("deal_id", day.deal_id) : day.batch_id ? q.eq("batch_id", day.batch_id) : q.eq("id", day.id)).order("date");
+  const all = (data ?? []) as Day[];
+  if (!all.length) return null;
+  const live = all.filter((d) => !DEAD.includes(d.status));
+  const [{ data: row }, settings, { data: participants }] = await Promise.all([
+    db().from("training_certificates").select(ROW).eq("training_key", key).maybeSingle(),
+    certificateSettings(),
+    day.deal_id ? db().from("deal_participants").select("name").eq("deal_id", day.deal_id).order("position").range(0, 999) : Promise.resolve({ data: null }),
+  ]);
+  const r = row as Row | null;
+  const namesFromDeal = !!day.deal_id;
+  const names = cleanNames(namesFromDeal ? ((participants ?? []) as { name: string }[]).map((p) => p.name) : (r?.names ?? []));
+  const lastDate = live.length ? live[live.length - 1].date : null;
+  const days = new Set(live.map((d) => d.date)).size;
+  return {
+    key,
+    dealId: day.deal_id,
+    program: (live[0] ?? all[0]).program_name,
+    bookingId: (live[0] ?? all[0]).id,
+    days,
+    lastDate,
+    names,
+    namesFromDeal,
+    logo: r?.logo_path ? { path: r.logo_path, name: r.logo_name ?? "logo" } : null,
+    ownLine1: r?.line1 ?? null,
+    ownLine2: r?.line2 ?? null,
+    line1: fillLine(r?.line1 || settings.line1, days, lastDate ?? todayISO()),
+    line2: fillLine(r?.line2 || settings.line2, days, lastDate ?? todayISO()),
+    row: r,
+    settings,
+  };
+}
+
+async function logoImage(path: string) {
+  const { data } = await db().storage.from(BUCKET).download(path);
+  if (!data) return null;
+  return { data: Buffer.from(await data.arrayBuffer()), format: /\.png$/i.test(path) ? ("png" as const) : ("jpg" as const) };
+}
+
+export async function certificatesPdf(t: TrainingCertificates) {
+  const logo = t.logo ? await logoImage(t.logo.path) : null;
+  return renderCertificates({ names: t.names, line1: t.line1, line2: t.line2, logo });
+}
+
+export const pdfName = (t: Pick<TrainingCertificates, "program">) => `Certificates - ${t.program.replace(/[^\w\- ]+/g, "_").trim() || "training"}.pdf`;
+
+const signature = (t: TrainingCertificates) => createHash("sha256").update(JSON.stringify([t.names, t.logo?.path, t.line1, t.line2])).digest("hex");
+
+async function recipients(t: TrainingCertificates) {
+  return Promise.all(t.settings.recipients.map((id) => userById(id)));
+}
+
+const isQa = (program: string) => /^qa\b/i.test(program.trim());
+
+// Emails the certificates once everything is in, within LEAD_DAYS of the last day; again if anything on them
+// changed since. Outside the window (or once the training is over) nothing is sent.
+export async function sendIfReady(t: TrainingCertificates, today = todayISO()) {
+  if (!t.lastDate || !inWindow(today, t.lastDate) || isQa(t.program) || missingParts({ live: true, days: t.days, lastDate: t.lastDate, names: t.names.length, hasLogo: !!t.logo }).length) return false;
+  const sig = signature(t);
+  if (t.row?.ready_signature === sig) return false;
+  const update = !!t.row?.ready_sent_at;
+  // Claim it first so an overlapping run can't send it twice.
+  const { data: claimed } = await db()
+    .from("training_certificates")
+    .update({ ready_signature: sig, ready_sent_at: new Date().toISOString() })
+    .eq("training_key", t.key)
+    .filter("ready_signature", t.row?.ready_signature ? "eq" : "is", t.row?.ready_signature ?? null)
+    .select("training_key");
+  if (!claimed?.length) return false;
+  const pdf = await certificatesPdf(t);
+  const n = t.names.length;
+  await notify(await recipients(t), {
+    title: `Certificates ${update ? "updated" : "ready"}: ${t.program}`,
+    body: `${n} certificate${n === 1 ? "" : "s"}, last day ${fmtDate(t.lastDate, { day: "numeric", month: "short" })}.`,
+    link: `/dashboard/${t.bookingId}`,
+    email: {
+      subject: `Certificates ${update ? "updated" : "ready"}: ${t.program} — ${n} attendee${n === 1 ? "" : "s"}, last day ${fmtDate(t.lastDate, { weekday: "short", day: "numeric", month: "short" })}`,
+      heading: update ? "The certificates were updated" : "The certificates are ready",
+      intro: `${update ? "Something on the certificates changed since they were sent, so here is the new file" : "The certificates of completion are attached"}, one page per attendee, ready to print and hand to the trainer.`,
+      rows: [
+        ["Training", esc(t.program)],
+        ["Attendees", String(n)],
+        ["Wording", `${esc(t.line1)}<br>${esc(t.line2)}`],
+        ["Last day", esc(fmtDate(t.lastDate, { weekday: "long", day: "numeric", month: "long" }))],
+      ],
+      next: ["Check the names, then print the file and give it to the trainer before the last day."],
+      button: "Open the training",
+      attachments: [{ filename: pdfName(t), content: pdf, contentType: "application/pdf" }],
+    },
+  });
+  return true;
+}
+
+// At most one "not ready" email a day per training, from LEAD_DAYS before the last day.
+async function sendMissing(t: TrainingCertificates, today: string) {
+  if (!t.lastDate || isQa(t.program) || t.row?.missing_sent_on === today) return false;
+  const missing = missingParts({ live: true, days: t.days, lastDate: t.lastDate, names: t.names.length, hasLogo: !!t.logo });
+  if (!missing.length) return false;
+  const { data: claimed } = await db()
+    .from("training_certificates")
+    .update({ missing_sent_on: today })
+    .eq("training_key", t.key)
+    .filter("missing_sent_on", t.row?.missing_sent_on ? "eq" : "is", t.row?.missing_sent_on ?? null)
+    .select("training_key");
+  if (!claimed?.length) return false;
+  const due = readyBy(t.lastDate);
+  const late = today > due;
+  const what = missing.join(" and ");
+  await notify(await recipients(t), {
+    title: `Certificates not ready: ${t.program}`,
+    body: `Missing ${what}.`,
+    link: `/dashboard/${t.bookingId}`,
+    email: {
+      subject: `Action needed: certificates for ${t.program} aren't ready — missing ${what}`,
+      heading: "The certificates can't be made yet",
+      intro: `The certificates for this training need ${late ? "to be ready now" : `to be ready by <b>${esc(fmtDate(due, { weekday: "long", day: "numeric", month: "long" }))}</b>`}, but ${esc(what)} ${missing.length === 1 ? "is" : "are"} missing.`,
+      rows: [
+        ["Training", esc(t.program)],
+        ["Last day", esc(fmtDate(t.lastDate, { weekday: "long", day: "numeric", month: "long" }))],
+        ["Missing", esc(what)],
+        ["Attendees so far", String(t.names.length)],
+      ],
+      next: [
+        `Open the training and add ${esc(what)} in the Certificates box. ${t.namesFromDeal ? "The names come from the deal's participant list." : ""}`,
+        "The certificates are emailed to you as soon as nothing is missing.",
+      ],
+      button: "Add what's missing",
+    },
+  });
+  return true;
+}
+
+// Daily: every training whose last day is within LEAD_DAYS.
+export async function runCertificates(today = todayISO()) {
+  const out = { ready: 0, missing: 0 };
+  const until = new Date(Date.parse(today) + LEAD_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const { data } = await db().from("bookings").select(DAY).gte("date", today).lte("date", until).not("status", "in", `(${DEAD.join(",")})`).range(0, 1999);
+  const seen = new Set<string>();
+  for (const d of (data ?? []) as Day[]) {
+    const key = trainingKey(d);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const t = await trainingCertificates(d);
+    if (!t?.lastDate || !inWindow(today, t.lastDate) || isQa(t.program)) continue;
+    // a row to claim against
+    if (!t.row) {
+      await db().from("training_certificates").upsert({ training_key: t.key }, { onConflict: "training_key", ignoreDuplicates: true });
+      t.row = { training_key: t.key, logo_path: null, logo_name: null, names: null, line1: null, line2: null, ready_sent_at: null, ready_signature: null, missing_sent_on: null };
+    }
+    if (await sendIfReady(t, today)) out.ready++;
+    else if (daysUntil(today, t.lastDate) <= LEAD_DAYS && (await sendMissing(t, today))) out.missing++;
+  }
+  return out;
+}
+
