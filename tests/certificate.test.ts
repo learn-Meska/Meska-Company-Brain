@@ -39,6 +39,18 @@ describe("names", () => {
     expect(cleanNames(["  Amr  Khattab ", "", "amr khattab", "Nour Ali"])).toEqual(["Amr Khattab", "Nour Ali"]);
     expect(namesError([])).toMatch(/no names/);
   });
+  it("capitalizes the first letter of every part of a name", () => {
+    expect(cleanNames(["amr khattab", "AMR KHATTAB", "mohamed el-sayed", "sara o'neil", "Ronald McDonald", "nour  ALI"])).toEqual([
+      "Amr Khattab",
+      "Mohamed El-Sayed",
+      "Sara O'neil",
+      "Ronald McDonald",
+      "Nour Ali",
+    ]);
+  });
+  it("takes names pasted from Excel: first column, numbering dropped", () => {
+    expect(cleanNames("1. amr khattab\tLead\tL&D\n2) nour ali\n- sara hassan\n\n".split("\n"))).toEqual(["Amr Khattab", "Nour Ali", "Sara Hassan"]);
+  });
   it("reads the name column of a CSV, or the first column without a header", () => {
     expect(namesFromCsv([["﻿name", "title", "department"], ["Amr Khattab", "Lead", "L&D"], ["", "", ""], ["Nour Ali", "", ""]])).toEqual(["Amr Khattab", "Nour Ali"]);
     expect(namesFromCsv([["Amr Khattab"], ["Nour Ali"]])).toEqual(["Amr Khattab", "Nour Ali"]);

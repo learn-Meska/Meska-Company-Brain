@@ -80,13 +80,17 @@ export async function removeLogo(bookingId: string) {
   return { ok: "Logo removed." };
 }
 
-// The attendee names of a training without a deal (a deal's names are its participant list).
+// The attendee names, pasted or from a CSV. For a deal they replace its participant list on the certificates
+// only (the deal keeps its list); an empty list goes back to the participant list.
 export async function saveCertificateNames(bookingId: string, names: string[]) {
   const me = await requireCertificateManager();
   const d = await dayOf(bookingId);
   if (!d) return { error: "Training not found." };
-  if (d.deal_id) return { error: "This training's names come from the deal's participant list." };
   if (!Array.isArray(names) || names.some((n) => typeof n !== "string")) return { error: "The list couldn't be read." };
+  if (d.deal_id && !cleanNames(names).length) {
+    if (!(await save(d, me.id, { names: null }))) return { error: "Couldn't save. Please try again." };
+    return { ok: `Back to the deal's participant list.${sentNote(await after(d))}` };
+  }
   const list = cleanNames(names);
   const bad = namesError(list);
   if (bad) return { error: bad };
