@@ -13,14 +13,16 @@ export default async function MePage() {
   // What needs the trainer: assignments to confirm (also ones whose date already passed), and confirmed days
   // whose session has started but that aren't marked as delivered yet.
   const anyTime = await deliveryAnyTime();
-  const [[t], { data: waiting }, { data: started }] = await Promise.all([
+  const [[t], { data: waiting }, { data: started }, { data: b2cWaiting }] = await Promise.all([
     getTrainerProfiles([me.trainer_id]),
     db().from("bookings").select("id, program_name, day_number, date, start_time, end_time").eq("trainer_id", me.trainer_id).eq("status", "awaiting_trainer").order("date"),
     db().from("bookings").select("id, program_name, day_number, date, start_time, end_time, status, finished_at").eq("trainer_id", me.trainer_id).eq("status", "confirmed").is("finished_at", null).lte("date", anyTime ? "9999-12-31" : todayISO()).order("date"),
+    db().from("b2c_sessions").select("id, program, cohort, session, date, start_time").eq("trainer_id", me.trainer_id).eq("status", "awaiting_trainer").gte("date", todayISO()).order("date"),
   ]);
   if (!t) return <p className="card">Your trainer profile couldn&apos;t be loaded. Please refresh the page, or contact the admin if it keeps happening.</p>;
   type Day = { id: string; program_name: string; day_number: number; date: string; start_time: string; end_time: string };
   const pending = (waiting ?? []) as Day[];
+  const b2c = (b2cWaiting ?? []) as { id: string; program: string; cohort: string; session: string; date: string; start_time: string }[];
   const toDeliver = ((started ?? []) as (Day & { status: string; finished_at: string | null })[]).filter((d) => deliveryState(d, undefined, anyTime) === "ready");
   return (
     <div className="space-y-5">
@@ -50,6 +52,22 @@ export default async function MePage() {
               <li key={p.id}>
                 <Link href={`/me/bookings/${p.id}`} className="font-medium text-blue hover:underline">{trainerTitle(p)}</Link>{" "}
                 <span className="text-muted">· {fmtDate(p.date, { weekday: "short", day: "numeric", month: "short" })}, {fmtTime(p.start_time)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {b2c.length > 0 && (
+        <section className="rounded-2xl border-2 border-blue bg-[#F3F7FF] p-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="h2">{b2c.length === 1 ? "1 B2C session needs" : `${b2c.length} B2C sessions need`} your confirmation</h2>
+            <Link href="/me/b2c" className="btn">Confirm</Link>
+          </div>
+          <ul className="space-y-1 text-sm">
+            {b2c.map((s) => (
+              <li key={s.id}>
+                <Link href="/me/b2c" className="font-medium text-blue hover:underline">{s.program} {s.cohort} — {s.session}</Link>{" "}
+                <span className="text-muted">· {fmtDate(s.date, { weekday: "short", day: "numeric", month: "short" })}, {fmtTime(s.start_time)}</span>
               </li>
             ))}
           </ul>

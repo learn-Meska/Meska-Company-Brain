@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import { db, fetchAll } from "@/lib/supabase";
 import { audit } from "@/lib/notify";
-import { B2C_STATUS, checkB2CSheet, nameKey, sessionKey, type B2CRow } from "@/lib/b2c";
+import { B2C_STATUS, b2cConfirmState, checkB2CSheet, nameKey, sessionKey, type B2CPrevious, type B2CRow } from "@/lib/b2c";
+import { askB2CTrainers } from "@/lib/b2c-confirm";
+import { todayISO } from "@/lib/format";
 import { readB2CWorkbook } from "@/lib/b2c-xlsx";
 
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -41,13 +43,14 @@ async function trainerIds(): Promise<Map<string, string>> {
   return new Map(data.map((t) => [nameKey(t.full_name), t.id]));
 }
 
-async function existingKeys(rows: B2CRow[]): Promise<Set<string>> {
+// The sessions already uploaded, with their trainer and the trainer's answer.
+async function existing(rows: B2CRow[]): Promise<Map<string, B2CPrevious>> {
   const programs = [...new Set(rows.map((r) => r.program))];
-  if (!programs.length) return new Set();
-  const { data } = await fetchAll<Pick<B2CRow, "program" | "cohort" | "day_number">>((from, to) =>
-    db().from("b2c_sessions").select("program, cohort, day_number").in("program", programs).order("id").range(from, to),
+  if (!programs.length) return new Map();
+  const { data } = await fetchAll<Pick<B2CRow, "program" | "cohort" | "day_number"> & B2CPrevious>((from, to) =>
+    db().from("b2c_sessions").select("program, cohort, day_number, trainer_id, status, trainer_asked_at, trainer_responded_at, trainer_comment").in("program", programs).order("id").range(from, to),
   );
-  return new Set(data.map(sessionKey));
+  return new Map(data.map((r) => [sessionKey(r), r]));
 }
 
 // Step 1: checks the file matches the template and every row is valid, and shows what the upload will do.
@@ -56,7 +59,7 @@ export async function checkB2CFile(fd: FormData): Promise<B2CCheckResult> {
   const read = await readUpload(fd);
   if ("error" in read) return { error: read.error };
   const { rows, errors } = read;
-  const [ids, have] = await Promise.all([trainerIds(), existingKeys(rows)]);
+  const [ids, have] = await Promise.all([trainerIds(), existing(rows)]);
   const cohorts = new Map<string, { program: string; cohort: string; sessions: number; first: string; last: string }>();
   for (const r of rows) {
     const k = `${r.program}|${r.cohort}`;
@@ -89,26 +92,31 @@ export async function importB2CFile(fd: FormData): Promise<B2CCheckResult> {
   const read = await readUpload(fd);
   if ("error" in read) return { error: read.error };
   if (read.errors.length) return { error: `The file has ${read.errors.length} problem${read.errors.length > 1 ? "s" : ""}. Check it again and fix them before uploading.` };
-  const [ids, have] = await Promise.all([trainerIds(), existingKeys(read.rows)]);
+  const [ids, have] = await Promise.all([trainerIds(), existing(read.rows)]);
   const now = new Date().toISOString();
+  const today = todayISO();
   // rebuilt from known fields only
-  const rows = read.rows.map((r) => ({
-    program: r.program,
-    cohort: r.cohort,
-    format: r.format,
-    day_number: r.day_number,
-    session: r.session,
-    date: r.date,
-    start_time: r.start_time,
-    end_time: r.end_time,
-    location: r.location,
-    trainer_name: r.trainer_name,
-    trainer_id: r.trainer_name ? (ids.get(nameKey(r.trainer_name)) ?? null) : null,
-    status: r.status,
-    delivered: r.delivered,
-    imported_by: me.id,
-    imported_at: now,
-  }));
+  const rows = read.rows.map((r) => {
+    const trainerId = r.trainer_name ? (ids.get(nameKey(r.trainer_name)) ?? null) : null;
+    return {
+      program: r.program,
+      cohort: r.cohort,
+      format: r.format,
+      day_number: r.day_number,
+      session: r.session,
+      date: r.date,
+      start_time: r.start_time,
+      end_time: r.end_time,
+      location: r.location,
+      trainer_name: r.trainer_name,
+      trainer_id: trainerId,
+      // a new trainer on an upcoming session confirms it themselves
+      ...b2cConfirmState(r, trainerId, have.get(sessionKey(r)), today),
+      delivered: r.delivered,
+      imported_by: me.id,
+      imported_at: now,
+    };
+  });
   for (let i = 0; i < rows.length; i += 500) {
     const { error } = await db().from("b2c_sessions").upsert(rows.slice(i, i + 500), { onConflict: "program,cohort,day_number" });
     if (error) {
@@ -117,12 +125,14 @@ export async function importB2CFile(fd: FormData): Promise<B2CCheckResult> {
     }
   }
   const updated = read.rows.filter((r) => have.has(sessionKey(r))).length;
-  await audit(me.id, "b2c_imported", null, { sessions: rows.length, new: rows.length - updated, updated });
+  // the trainers of new assignments are emailed to confirm
+  const asked = await askB2CTrainers(today).catch((e) => (console.error("[askB2CTrainers]", e), 0));
+  await audit(me.id, "b2c_imported", null, { sessions: rows.length, new: rows.length - updated, updated, asked });
   revalidatePath("/admin/b2c");
   revalidatePath("/calendar");
   revalidatePath("/me/calendar");
   const fresh = rows.length - updated;
-  return { ok: `Uploaded ${rows.length} B2C session${rows.length === 1 ? "" : "s"}: ${fresh} new, ${updated} updated. They're on the calendar now.`, total: rows.length, fresh, updated };
+  return { ok: `Uploaded ${rows.length} B2C session${rows.length === 1 ? "" : "s"}: ${fresh} new, ${updated} updated. They're on the calendar now.${asked ? ` ${asked} session${asked === 1 ? " was" : "s were"} sent to the trainer${asked === 1 ? "" : "s"} to confirm.` : ""}`, total: rows.length, fresh, updated };
 }
 
 // Removes every uploaded session of one cohort, e.g. after uploading the wrong file.

@@ -94,7 +94,10 @@
     "imported_by",
     "imported_at",
     "feedback_token",
-    "feedback_emailed_at"
+    "feedback_emailed_at",
+    "trainer_asked_at",
+    "trainer_responded_at",
+    "trainer_comment"
   ],
   "b2c_feedback_responses": [
     "id",
