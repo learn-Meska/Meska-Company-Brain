@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  LOGO_AREA,
+  LOGO_MAX_H,
+  LOGO_MAX_W,
+  cleanLogo,
+  logoSize,
   addedSince,
   newNames,
   certStage,
@@ -106,8 +111,10 @@ describe("logo on the navy", () => {
   it("keeps a logo that already stands out (white or bright on transparent)", () => {
     const p = picture([0, 0, 0, 0], [255, 255, 255, 255]);
     expect(logoReadsOnNavy(p.d, p.w, p.h)).toBe(true);
-    const red = picture([0, 0, 0, 0], [230, 40, 40, 255]);
-    expect(logoReadsOnNavy(red.d, red.w, red.h)).toBe(true);
+    const orange = picture([0, 0, 0, 0], [245, 158, 11, 255]);
+    expect(logoReadsOnNavy(orange.d, orange.w, orange.h)).toBe(true);
+    const red = picture([0, 0, 0, 0], [200, 16, 46, 255]); // only just shows on the navy
+    expect(logoReadsOnNavy(red.d, red.w, red.h)).toBe(false);
   });
   it("turns a dark logo on a transparent background white, keeping its shape", () => {
     const p = picture([0, 0, 0, 0], [10, 30, 90, 255]);
@@ -128,6 +135,46 @@ describe("logo on the navy", () => {
     const p = picture([10, 10, 10, 255], [20, 20, 20, 255]);
     p.d.set([200, 0, 0, 255], 0); // corners differ
     expect(whitenLogo(p.d, p.w, p.h)).toBe(false);
+  });
+});
+
+describe("cleanLogo", () => {
+  // a dark logo in a white box, with black bars left and right (a picture taken from a website)
+  function boxed() {
+    const w = 60, h = 30;
+    const d = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const bar = x < 10 || x >= 50;
+        const logo = x >= 20 && x < 40 && y >= 10 && y < 20 && !(x >= 27 && x < 33 && y >= 13 && y < 17);
+        d.set(bar ? [0, 0, 0, 255] : logo ? [12, 30, 90, 255] : [255, 255, 255, 255], (y * w + x) * 4);
+      }
+    return { d, w, h };
+  }
+  it("peels the bars and the box, cuts to the logo and turns it white", () => {
+    const p = boxed();
+    const l = cleanLogo(p.d, p.w, p.h);
+    expect([l.width, l.height]).toEqual([20, 10]);
+    expect(l.cleaned).toBe(true);
+    expect(l.whitened).toBe(true);
+    const px = (x: number, y: number) => [...l.data.slice((y * l.width + x) * 4, (y * l.width + x) * 4 + 4)];
+    expect(px(0, 0)).toEqual([255, 255, 255, 255]);
+    expect(px(10, 5)[3]).toBe(0); // the hole inside the logo is cleared too
+  });
+  it("only trims a logo that's already cut out", () => {
+    const d = new Uint8Array(40 * 20 * 4);
+    for (let y = 5; y < 15; y++) for (let x = 5; x < 35; x++) d.set([245, 158, 11, 255], (y * 40 + x) * 4);
+    const l = cleanLogo(d, 40, 20);
+    expect([l.width, l.height, l.cleaned, l.whitened]).toEqual([30, 10, false, false]);
+  });
+});
+
+describe("logoSize", () => {
+  it("gives every logo about the same weight as Meska's, within limits", () => {
+    const wide = logoSize(300, 100);
+    expect(wide.width * wide.height).toBeCloseTo(LOGO_AREA, -2);
+    expect(logoSize(100, 100).height).toBeLessThanOrEqual(LOGO_MAX_H);
+    expect(logoSize(2000, 100).width).toBe(LOGO_MAX_W);
   });
 });
 
