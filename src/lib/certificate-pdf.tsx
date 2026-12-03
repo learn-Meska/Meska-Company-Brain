@@ -29,7 +29,7 @@ export type CertificateInput = {
 
 // Mirrors the Meska logo in the top left: same distance from the edge, same centre line, similar size.
 const MESKA_LEFT = 59;
-const MESKA_MIDDLE = 62;
+const MESKA_MIDDLE = 56;
 
 function ClientLogo({ logo }: { logo: NonNullable<CertificateInput["logo"]> }) {
   const { width, height } = logoSize(logo.width, logo.height);
