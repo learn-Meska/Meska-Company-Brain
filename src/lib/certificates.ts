@@ -57,8 +57,10 @@ type Row = {
   prev_sent_names: string[] | null;
   client_request_sent_at: string | null;
   client_request_to: string | null;
+  printed_at: string | null;
+  delivered_at: string | null;
 };
-const ROW = "training_key, logo_path, logo_name, names, line1, line2, ready_sent_at, ready_signature, missing_sent_on, sent_names, prev_sent_names, client_request_sent_at, client_request_to";
+const ROW = "training_key, logo_path, logo_name, names, line1, line2, ready_sent_at, ready_signature, missing_sent_on, sent_names, prev_sent_names, client_request_sent_at, client_request_to, printed_at, delivered_at";
 const DAY = "id, deal_id, batch_id, program_name, date, day_number, status, contact_name, contact_email";
 
 export async function certificateSettings(): Promise<CertificateSettings> {
@@ -270,7 +272,7 @@ export async function runCertificates(today = todayISO()) {
     // a row to claim against
     if (!t.row) {
       await db().from("training_certificates").upsert({ training_key: t.key }, { onConflict: "training_key", ignoreDuplicates: true });
-      t.row = { training_key: t.key, logo_path: null, logo_name: null, names: null, line1: null, line2: null, ready_sent_at: null, ready_signature: null, missing_sent_on: null, sent_names: null, prev_sent_names: null, client_request_sent_at: null, client_request_to: null };
+      t.row = { training_key: t.key, logo_path: null, logo_name: null, names: null, line1: null, line2: null, ready_sent_at: null, ready_signature: null, missing_sent_on: null, sent_names: null, prev_sent_names: null, client_request_sent_at: null, client_request_to: null, printed_at: null, delivered_at: null };
     }
     if (await sendIfReady(t, today)) out.ready++;
     else if (daysUntil(today, t.lastDate) <= LEAD_DAYS && (await sendMissing(t, today))) out.missing++;
@@ -302,6 +304,9 @@ export type CertificateRow = {
   contactEmail: string;
   requestedAt: string | null;
   requestedTo: string | null;
+  // ticked by hand: printed, and handed to the trainer for the client
+  printedAt: string | null;
+  deliveredAt: string | null;
 };
 
 // Every training that hasn't ended (last day today or later, and from CERT_DASHBOARD_FROM), one row each,
@@ -362,6 +367,8 @@ export async function certificatesOverview(today = todayISO()): Promise<Certific
         contactEmail: days.find((d) => d.contact_email)?.contact_email ?? "",
         requestedAt: r?.client_request_sent_at ?? null,
         requestedTo: r?.client_request_to ?? null,
+        printedAt: r?.printed_at ?? null,
+        deliveredAt: r?.delivered_at ?? null,
       };
     })
     .sort((a, b) => a.lastDate.localeCompare(b.lastDate));

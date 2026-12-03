@@ -76,3 +76,19 @@ export async function askClientForCertificates(fd: FormData) {
   revalidatePath(`/dashboard/${day.id}`);
   return { ok: `Sent to ${email}, with you in CC.` };
 }
+
+// The two boxes ticked by hand on the dashboard: the certificates are printed, and handed to the trainer.
+export async function markCertificates(bookingId: string, field: "printed" | "delivered", on: boolean) {
+  const me = await requireCertificateManager();
+  if (field !== "printed" && field !== "delivered") return { error: "Unknown box." };
+  const found = await trainingOf(bookingId);
+  if (!found) return { error: "Training not found." };
+  const now = new Date().toISOString();
+  const { error } = await db()
+    .from("training_certificates")
+    .upsert({ training_key: trainingKey(found.day), [`${field}_at`]: on ? now : null, updated_by: me.id, updated_at: now }, { onConflict: "training_key" });
+  if (error) return { error: "Couldn't save. Please try again." };
+  await audit(me.id, `certificates_${field}`, found.day.id, { on });
+  revalidatePath("/admin/certificates");
+  return { ok: true, at: on ? now : null };
+}

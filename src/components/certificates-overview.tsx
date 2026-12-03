@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AskClient } from "@/components/ask-client";
+import { CertificateCheck } from "@/components/certificate-check";
 import { CERT_STAGES, CERT_STAGE_LABEL, type CertStage } from "@/lib/certificate";
 import type { CertificateRow } from "@/lib/certificates";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -54,13 +55,15 @@ export function CertificatesOverview({ rows }: { rows: CertificateRow[] }) {
               <th>PDF emailed</th>
               <th>Last reminder</th>
               <th>PDF</th>
+              <th className="text-center">Printed</th>
+              <th className="text-center">Delivered to trainer</th>
               <th>Ask client</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={12} className="text-center text-muted">No upcoming B2B trainings.</td>
+                <td colSpan={14} className="text-center text-muted">No upcoming B2B trainings.</td>
               </tr>
             )}
             {rows.map((r) => (
@@ -107,6 +110,12 @@ export function CertificatesOverview({ rows }: { rows: CertificateRow[] }) {
                   ) : (
                     <span className="text-muted">—</span>
                   )}
+                </td>
+                <td>
+                  <CertificateCheck bookingId={r.bookingId} field="printed" at={r.printedAt} label={`${r.client}: printed`} />
+                </td>
+                <td>
+                  <CertificateCheck bookingId={r.bookingId} field="delivered" at={r.deliveredAt} label={`${r.client}: delivered to the trainer`} />
                 </td>
                 <td>
                   {r.requestedAt && (
