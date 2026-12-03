@@ -8,6 +8,9 @@ import {
   daysUntil,
   fillLine,
   inWindow,
+  logoReadsOnNavy,
+  solidBackground,
+  whitenLogo,
   lineError,
   missingParts,
   nameSize,
@@ -70,16 +73,57 @@ describe("timing", () => {
     expect(trainingKey({ id: "b", deal_id: null, batch_id: "x" })).toBe("x");
     expect(trainingKey({ id: "b", deal_id: null, batch_id: null })).toBe("b");
   });
-  it("must be ready 3 days before the last day, checked from 6 days before until the last day", () => {
+  it("must be ready 3 days before the last day, checked from 5 days before until the last day", () => {
     expect(readyBy("2026-12-17")).toBe("2026-12-14");
-    expect(daysUntil("2026-12-11", "2026-12-17")).toBe(6);
-    expect(inWindow("2026-12-10", "2026-12-17")).toBe(false);
-    expect(inWindow("2026-12-11", "2026-12-17")).toBe(true);
+    expect(daysUntil("2026-12-12", "2026-12-17")).toBe(5);
+    expect(inWindow("2026-12-11", "2026-12-17")).toBe(false);
+    expect(inWindow("2026-12-12", "2026-12-17")).toBe(true);
     expect(inWindow("2026-12-17", "2026-12-17")).toBe(true);
     expect(inWindow("2026-12-18", "2026-12-17")).toBe(false);
   });
   it("lists what is missing", () => {
     expect(missingParts({ live: true, days: 2, lastDate: "2026-12-06", names: 0, hasLogo: false })).toEqual(["the attendee list", "the client's logo"]);
     expect(missingParts({ live: true, days: 2, lastDate: "2026-12-06", names: 12, hasLogo: true })).toEqual([]);
+  });
+});
+
+describe("logo on the navy", () => {
+  // w × h RGBA picture: background colour, with a centre block in the logo colour
+  function picture(bg: [number, number, number, number], fg: [number, number, number, number], w = 20, h = 10) {
+    const d = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const c = x > 4 && x < 15 && y > 2 && y < 8 ? fg : bg;
+        d.set(c, (y * w + x) * 4);
+      }
+    return { d, w, h };
+  }
+  const at = (p: { d: Uint8Array; w: number }, x: number, y: number) => [...p.d.slice((y * p.w + x) * 4, (y * p.w + x) * 4 + 4)];
+
+  it("keeps a logo that already stands out (white or bright on transparent)", () => {
+    const p = picture([0, 0, 0, 0], [255, 255, 255, 255]);
+    expect(logoReadsOnNavy(p.d, p.w, p.h)).toBe(true);
+    const red = picture([0, 0, 0, 0], [230, 40, 40, 255]);
+    expect(logoReadsOnNavy(red.d, red.w, red.h)).toBe(true);
+  });
+  it("turns a dark logo on a transparent background white, keeping its shape", () => {
+    const p = picture([0, 0, 0, 0], [10, 30, 90, 255]);
+    expect(logoReadsOnNavy(p.d, p.w, p.h)).toBe(false);
+    expect(whitenLogo(p.d, p.w, p.h)).toBe(true);
+    expect(at(p, 10, 5)).toEqual([255, 255, 255, 255]);
+    expect(at(p, 0, 0)[3]).toBe(0);
+  });
+  it("removes a JPG's white box and turns the dark logo white", () => {
+    const p = picture([255, 255, 255, 255], [20, 20, 20, 255]);
+    expect(solidBackground(p.d, p.w, p.h)).toEqual([255, 255, 255]);
+    expect(logoReadsOnNavy(p.d, p.w, p.h)).toBe(false);
+    expect(whitenLogo(p.d, p.w, p.h)).toBe(true);
+    expect(at(p, 0, 0)[3]).toBe(0);
+    expect(at(p, 10, 5)).toEqual([255, 255, 255, 255]);
+  });
+  it("leaves an opaque photo with no solid background alone", () => {
+    const p = picture([10, 10, 10, 255], [20, 20, 20, 255]);
+    p.d.set([200, 0, 0, 255], 0); // corners differ
+    expect(whitenLogo(p.d, p.w, p.h)).toBe(false);
   });
 });

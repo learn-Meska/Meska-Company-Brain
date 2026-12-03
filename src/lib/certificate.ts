@@ -10,7 +10,7 @@ export const MAX_NAME = 80;
 // Ready this many days before the last training day; the check starts LEAD_DAYS before it, so whatever
 // is missing is reported in time to fix it.
 export const READY_DAYS = 3;
-export const LEAD_DAYS = 6;
+export const LEAD_DAYS = 5;
 
 // Which training a day belongs to: its deal, else its batch, else the day itself.
 export const trainingKey = (b: { id: string; deal_id: string | null; batch_id: string | null }) => b.deal_id ?? b.batch_id ?? b.id;
@@ -114,4 +114,66 @@ export function namesFromCsv(rows: string[][]) {
   const at = header.findIndex((h) => h === "name" || h === "full name" || h === "names");
   const col = at >= 0 ? at : 0;
   return cleanNames((at >= 0 ? filled.slice(1) : filled).map((r) => r[col] ?? ""));
+}
+
+// ---------- The client's logo on the navy certificate ----------
+
+// The template's navy behind the logo (top right of src/assets/certificate-bg.jpg)
+export const CERT_NAVY: [number, number, number] = [2, 16, 72];
+
+const lin = (c: number) => {
+  const s = c / 255;
+  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+};
+export const luminance = (r: number, g: number, b: number) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+export function contrast(a: [number, number, number], b: [number, number, number]) {
+  const [x, y] = [luminance(...a), luminance(...b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+const diff = (d: Uint8Array | Buffer, i: number, c: [number, number, number]) => Math.max(Math.abs(d[i] - c[0]), Math.abs(d[i + 1] - c[1]), Math.abs(d[i + 2] - c[2]));
+
+// A solid background: the four corners are opaque and the same colour (e.g. a JPG logo on white).
+export function solidBackground(d: Uint8Array | Buffer, w: number, h: number): [number, number, number] | null {
+  const at = (x: number, y: number) => (y * w + x) * 4;
+  const corners = [at(0, 0), at(w - 1, 0), at(0, h - 1), at(w - 1, h - 1)];
+  if (corners.some((i) => d[i + 3] < 250)) return null;
+  const c: [number, number, number] = [0, 1, 2].map((k) => Math.round(corners.reduce((s, i) => s + d[i + k], 0) / 4)) as [number, number, number];
+  return corners.every((i) => diff(d, i, c) <= 24) ? c : null;
+}
+
+const BG_NEAR = 16; // this close to the background colour: background
+const BG_FAR = 48; // this far: logo (in between fades, for smooth edges)
+
+// Whether the logo reads on the navy: at least half of its visible pixels (by opacity) need a 3:1 contrast.
+// RGBA pixels. A logo with a solid background is judged on what sits on that background.
+export function logoReadsOnNavy(d: Uint8Array | Buffer, w: number, h: number) {
+  const bg = solidBackground(d, w, h);
+  let total = 0;
+  let good = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3] / 255;
+    if (a < 0.5 || (bg && diff(d, i, bg) <= BG_FAR)) continue;
+    total += a;
+    if (contrast([d[i], d[i + 1], d[i + 2]], CERT_NAVY) >= 3) good += a;
+  }
+  return total === 0 || good / total >= 0.5;
+}
+
+// The logo in white: its shape kept, a solid background removed. Returns false (and changes nothing) for a
+// fully opaque picture with no solid background, which would only turn into a white box.
+export function whitenLogo(d: Uint8Array | Buffer, w: number, h: number) {
+  const bg = solidBackground(d, w, h);
+  if (!bg) {
+    let opaque = true;
+    for (let i = 3; i < d.length && opaque; i += 4) opaque = d[i] >= 250;
+    if (opaque) return false;
+  }
+  for (let i = 0; i < d.length; i += 4) {
+    if (bg) {
+      const t = Math.min(1, Math.max(0, (diff(d, i, bg) - BG_NEAR) / (BG_FAR - BG_NEAR)));
+      d[i + 3] = Math.round(d[i + 3] * t);
+    }
+    d[i] = d[i + 1] = d[i + 2] = 255;
+  }
+  return true;
 }

@@ -26,6 +26,7 @@ const nextConfig: NextConfig = {
     "/api/cron/reminders": ["./src/fonts/**", "./src/assets/**"],
     "/dashboard/[id]": ["./src/fonts/**", "./src/assets/**"],
     "/bookings/[id]": ["./src/fonts/**", "./src/assets/**"],
+    "/bookings/[id]/certificate-logo": ["./src/fonts/**", "./src/assets/**"],
   },
   turbopack: {
     rules: {
