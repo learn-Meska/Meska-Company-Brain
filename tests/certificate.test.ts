@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  addedSince,
+  newNames,
   certStage,
   NAME_MAX,
   NAME_MIN,
@@ -143,5 +145,21 @@ describe("certStage", () => {
   it("over and never sent", () => {
     expect(certStage({ ...base, today: "2026-12-11" })).toBe("not_sent");
     expect(certStage({ ...base, today: "2026-12-11", names: 3, hasLogo: true, emailedAt: "x" })).toBe("emailed");
+  });
+});
+
+describe("newNames", () => {
+  it("nothing before the first email", () => {
+    expect(newNames(["Ali Hassan"], null, null)).toEqual([]);
+  });
+  it("names added since the latest email", () => {
+    expect(newNames(["Ali Hassan", "Mona Adel", "Omar Saad"], ["Ali Hassan", "Mona Adel"], null)).toEqual(["Omar Saad"]);
+  });
+  it("after re-sending, the names that email added", () => {
+    expect(newNames(["Ali Hassan", "Mona Adel", "Omar Saad"], ["Ali Hassan", "Mona Adel", "Omar Saad"], ["ali hassan", "Mona Adel"])).toEqual(["Omar Saad"]);
+  });
+  it("addedSince", () => {
+    expect(addedSince(["A B", "C D"], ["A B"])).toEqual(["C D"]);
+    expect(addedSince(["A B"], null)).toEqual([]);
   });
 });

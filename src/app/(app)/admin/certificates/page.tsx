@@ -20,7 +20,7 @@ export default async function CertificatesSettingsPage() {
         title="Certificates"
         lead={`Every B2B training gets certificates of completion: one page per attendee, with the client's logo. They're emailed as a PDF as soon as the logo and the attendee list are in, from ${LEAD_DAYS} days before the last day, and must be ready ${READY_DAYS} days before it. Anything missing is emailed once a day. Each training can change its own wording in its Certificates box.`}
       />
-      <CertificatesOverview rows={rows} today={today} />
+      <CertificatesOverview rows={rows} />
       <section className="card space-y-4">
         <h2 className="h2">Settings</h2>
         <Form action={saveCertificateSettings} className="space-y-4">

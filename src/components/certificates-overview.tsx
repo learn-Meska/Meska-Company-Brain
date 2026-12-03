@@ -17,18 +17,20 @@ function missing(r: CertificateRow) {
   return [!r.hasLogo && "logo", !r.names && "attendees"].filter(Boolean).join(" + ");
 }
 
+// Shown as tiles; "not_sent" can't happen here, since only trainings that haven't ended are listed.
+const TILES = CERT_STAGES.filter((s) => s !== "not_sent");
+
 // One row per training (client) that needs certificates: what's in, what's missing, and what was emailed.
-export function CertificatesOverview({ rows, today }: { rows: CertificateRow[]; today: string }) {
+export function CertificatesOverview({ rows }: { rows: CertificateRow[] }) {
   const count = (s: CertStage) => rows.filter((r) => r.stage === s).length;
-  const upcoming = rows.filter((r) => r.lastDate >= today);
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         <div className="stat-hot rounded-xl p-3 text-white">
-          <p className="text-2xl font-bold tabular-nums">{upcoming.length}</p>
+          <p className="text-2xl font-bold tabular-nums">{rows.length}</p>
           <p className="text-[10.5px] font-medium uppercase tracking-wider text-white/80">Upcoming trainings</p>
         </div>
-        {CERT_STAGES.map((s) => (
+        {TILES.map((s) => (
           <div key={s} className="rounded-xl border border-ice2 bg-ice p-3">
             <p className="text-2xl font-bold tabular-nums text-royal-deep">{count(s)}</p>
             <p className="text-[10.5px] font-medium uppercase tracking-wider text-[#3B82F6]">{CERT_STAGE_LABEL[s]}</p>
@@ -36,9 +38,9 @@ export function CertificatesOverview({ rows, today }: { rows: CertificateRow[]; 
         ))}
       </div>
 
-      <section className="card overflow-x-auto p-0">
+      <section className="card max-h-[75vh] overflow-auto p-0">
         <table className="table">
-          <thead>
+          <thead className="sticky top-0 z-10">
             <tr>
               <th>Client</th>
               <th>Days</th>
@@ -55,11 +57,11 @@ export function CertificatesOverview({ rows, today }: { rows: CertificateRow[]; 
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={10} className="text-center text-muted">No B2B trainings in the last 30 days or coming up.</td>
+                <td colSpan={10} className="text-center text-muted">No upcoming B2B trainings.</td>
               </tr>
             )}
             {rows.map((r) => (
-              <tr key={r.key} className={r.lastDate < today ? "opacity-70" : undefined}>
+              <tr key={r.key}>
                 <td>
                   <Link href={`/dashboard/${r.bookingId}#certificates`} className="font-semibold text-royal-deep hover:underline">
                     {r.client}
@@ -74,6 +76,7 @@ export function CertificatesOverview({ rows, today }: { rows: CertificateRow[]; 
                   {r.names ? (
                     <>
                       <span className="tabular-nums">{r.names}</span> <span className="text-xs text-muted">{r.namesFrom === "pasted" ? "pasted" : "from deal"}</span>
+                      {r.newNames > 0 && <p className="text-xs text-good">+{r.newNames} new</p>}
                     </>
                   ) : (
                     <span className="text-bad">✗</span>
@@ -87,9 +90,16 @@ export function CertificatesOverview({ rows, today }: { rows: CertificateRow[]; 
                 <td className="whitespace-nowrap text-xs">{r.lastReminder ? short(r.lastReminder) : <span className="text-muted">—</span>}</td>
                 <td>
                   {r.names ? (
-                    <a href={`/bookings/${r.bookingId}/certificates`} className="text-xs font-semibold text-royal hover:underline">
-                      Download
-                    </a>
+                    <div className="flex flex-col gap-1 text-xs font-semibold whitespace-nowrap">
+                      <a href={`/bookings/${r.bookingId}/certificates`} className="text-royal hover:underline">
+                        All ({r.names})
+                      </a>
+                      {r.newNames > 0 && (
+                        <a href={`/bookings/${r.bookingId}/certificates?only=new`} className="text-royal hover:underline">
+                          New only ({r.newNames})
+                        </a>
+                      )}
+                    </div>
                   ) : (
                     <span className="text-muted">—</span>
                   )}
