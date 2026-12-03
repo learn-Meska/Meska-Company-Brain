@@ -177,3 +177,24 @@ export function whitenLogo(d: Uint8Array | Buffer, w: number, h: number) {
   }
   return true;
 }
+
+// ---------- The certificates dashboard: one row per training ----------
+
+export type CertStage = "missing" | "late" | "ready" | "emailed" | "not_sent";
+export const CERT_STAGES: CertStage[] = ["late", "missing", "ready", "emailed", "not_sent"];
+export const CERT_STAGE_LABEL: Record<CertStage, string> = {
+  late: "Late",
+  missing: "Missing",
+  ready: "Ready to send",
+  emailed: "PDF emailed",
+  not_sent: "Over, not sent",
+};
+
+// Where a training's certificates stand today. "late" = something is still missing after the ready-by date.
+export function certStage(s: { today: string; lastDate: string; names: number; hasLogo: boolean; emailedAt: string | null }): CertStage {
+  const complete = s.names > 0 && s.hasLogo;
+  if (complete && s.emailedAt) return "emailed";
+  if (s.today > s.lastDate) return "not_sent";
+  if (complete) return "ready";
+  return s.today > readyBy(s.lastDate) ? "late" : "missing";
+}
