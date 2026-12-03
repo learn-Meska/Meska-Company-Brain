@@ -13,8 +13,7 @@ import {
   daysUntil,
   fillLine,
   inWindow,
-  logoReadsOnNavy,
-  whitenLogo,
+  cleanLogo,
   missingParts,
   readyBy,
   trainingKey,
@@ -125,13 +124,13 @@ export async function trainingCertificates(day: Pick<Day, "id" | "deal_id" | "ba
   };
 }
 
-// The logo as it goes on the certificates: as uploaded when it reads on the navy, otherwise in white
-// (a solid background such as a JPG's white box is removed first).
+// The logo as it goes on the certificates: its backgrounds removed and cut to the logo, kept in its colours
+// when it reads on the navy, otherwise in white.
 export async function prepareLogo(original: Buffer) {
   const { data, info } = await sharp(original).rotate().resize({ width: 1000, height: 1000, fit: "inside", withoutEnlargement: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const whitened = !logoReadsOnNavy(data, info.width, info.height) && whitenLogo(data, info.width, info.height);
-  const png = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
-  return { data: png, format: "png" as const, whitened };
+  const logo = cleanLogo(data, info.width, info.height);
+  const png = await sharp(logo.data, { raw: { width: logo.width, height: logo.height, channels: 4 } }).png().toBuffer();
+  return { data: png, format: "png" as const, width: logo.width, height: logo.height, whitened: logo.whitened, cleaned: logo.cleaned };
 }
 
 export async function logoImage(path: string) {
@@ -142,7 +141,7 @@ export async function logoImage(path: string) {
 
 export async function certificatesPdf(t: TrainingCertificates, names = t.names) {
   const logo = t.logo ? await logoImage(t.logo.path) : null;
-  return renderCertificates({ names, line1: t.line1, line2: t.line2, logo: logo && { data: logo.data, format: logo.format } });
+  return renderCertificates({ names, line1: t.line1, line2: t.line2, logo: logo && { data: logo.data, format: logo.format, width: logo.width, height: logo.height } });
 }
 
 export const pdfName = (t: Pick<TrainingCertificates, "program">, onlyNew = false) =>

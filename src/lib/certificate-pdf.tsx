@@ -3,7 +3,7 @@ import "server-only";
 import { readFileSync } from "fs";
 import path from "path";
 import { Document, Font, Image, Page, Text, View, renderToBuffer } from "@react-pdf/renderer";
-import { NAME_WIDTH, nameFits, nameSize } from "./certificate";
+import { NAME_WIDTH, logoSize, nameFits, nameSize } from "./certificate";
 import { pdfText } from "./pdf-text";
 
 // The approved Meska certificate (src/assets/certificate-bg.jpg: Meska logo, titles, line and signatures),
@@ -24,19 +24,24 @@ export type CertificateInput = {
   names: string[];
   line1: string;
   line2: string;
-  logo: { data: Buffer; format: "png" | "jpg" } | null;
+  logo: { data: Buffer; format: "png" | "jpg"; width: number; height: number } | null;
 };
+
+// Mirrors the Meska logo in the top left: same distance from the edge, same centre line, similar size.
+const MESKA_LEFT = 59;
+const MESKA_MIDDLE = 62;
+
+function ClientLogo({ logo }: { logo: NonNullable<CertificateInput["logo"]> }) {
+  const { width, height } = logoSize(logo.width, logo.height);
+  return <Image src={{ data: logo.data, format: logo.format }} style={{ position: "absolute", top: MESKA_MIDDLE - height / 2, right: MESKA_LEFT, width, height }} />;
+}
 
 function Certificate({ name, line1, line2, logo }: { name: string; line1: string; line2: string; logo: CertificateInput["logo"] }) {
   const size = nameSize(name);
   return (
     <Page size={[W, H]} style={{ position: "relative", fontFamily: "DM Sans", fontWeight: 700, color: "#FFFFFF" }}>
       <Image src={{ data: bg(), format: "jpg" }} style={{ position: "absolute", top: 0, left: 0, width: W, height: H }} fixed />
-      {logo && (
-        <View style={{ position: "absolute", top: 24, right: 62, width: 170, height: 72, alignItems: "flex-end", justifyContent: "center" }}>
-          <Image src={logo} style={{ maxWidth: 170, maxHeight: 72, objectFit: "contain" }} />
-        </View>
-      )}
+      {logo && <ClientLogo logo={logo} />}
       <View style={{ position: "absolute", top: 214, left: (W - NAME_WIDTH) / 2, width: NAME_WIDTH, height: 104, justifyContent: "center" }}>
         <Text style={{ fontSize: size, textAlign: "center", lineHeight: nameFits(name) ? 1.15 : 1.05 }}>{name}</Text>
       </View>

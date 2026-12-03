@@ -144,25 +144,27 @@ export function solidBackground(d: Uint8Array | Buffer, w: number, h: number): [
 const BG_NEAR = 16; // this close to the background colour: background
 const BG_FAR = 48; // this far: logo (in between fades, for smooth edges)
 
-// Whether the logo reads on the navy: at least half of its visible pixels (by opacity) need a 3:1 contrast.
+// Whether the logo reads on the navy: at least half of its visible pixels (by opacity) need a 4.5:1 contrast
+// (a dark red or mid blue only just shows at 3:1, so those turn white).
+const READS = 4.5;
 // RGBA pixels. A logo with a solid background is judged on what sits on that background.
-export function logoReadsOnNavy(d: Uint8Array | Buffer, w: number, h: number) {
-  const bg = solidBackground(d, w, h);
+export function logoReadsOnNavy(d: Uint8Array | Buffer, w: number, h: number, findBackground = true) {
+  const bg = findBackground ? solidBackground(d, w, h) : null;
   let total = 0;
   let good = 0;
   for (let i = 0; i < d.length; i += 4) {
     const a = d[i + 3] / 255;
     if (a < 0.5 || (bg && diff(d, i, bg) <= BG_FAR)) continue;
     total += a;
-    if (contrast([d[i], d[i + 1], d[i + 2]], CERT_NAVY) >= 3) good += a;
+    if (contrast([d[i], d[i + 1], d[i + 2]], CERT_NAVY) >= READS) good += a;
   }
   return total === 0 || good / total >= 0.5;
 }
 
 // The logo in white: its shape kept, a solid background removed. Returns false (and changes nothing) for a
 // fully opaque picture with no solid background, which would only turn into a white box.
-export function whitenLogo(d: Uint8Array | Buffer, w: number, h: number) {
-  const bg = solidBackground(d, w, h);
+export function whitenLogo(d: Uint8Array | Buffer, w: number, h: number, findBackground = true) {
+  const bg = findBackground ? solidBackground(d, w, h) : null;
   if (!bg) {
     let opaque = true;
     for (let i = 3; i < d.length && opaque; i += 4) opaque = d[i] >= 250;
@@ -176,6 +178,193 @@ export function whitenLogo(d: Uint8Array | Buffer, w: number, h: number) {
     d[i] = d[i + 1] = d[i + 2] = 255;
   }
   return true;
+}
+
+// ---------- Cleaning a logo taken from anywhere (a screenshot, a website, a JPG) ----------
+
+// The background the logo sits on, read from its edges: a colour covering most of the border (a white box),
+// or filling two whole sides (black bars left and right). A cut-out logo only touches its edges here and
+// there, so it never qualifies.
+const sides = (w: number, h: number) => {
+  const top: number[] = [], bottom: number[] = [], left: number[] = [], right: number[] = [];
+  for (let x = 0; x < w; x++) {
+    top.push(x * 4);
+    bottom.push(((h - 1) * w + x) * 4);
+  }
+  for (let y = 0; y < h; y++) {
+    left.push(y * w * 4);
+    right.push((y * w + w - 1) * 4);
+  }
+  return [top, bottom, left, right];
+};
+const opaqueBorder = (d: Uint8Array | Buffer, w: number, h: number) => {
+  const idx = sides(w, h).flat();
+  return idx.filter((i) => d[i + 3] >= 128).length >= idx.length * 0.6;
+};
+export function borderColour(d: Uint8Array | Buffer, w: number, h: number): [number, number, number] | null {
+  const all = sides(w, h);
+  const idx = all.flat();
+  const opaque = idx.filter((i) => d[i + 3] >= 128);
+  if (!opaque.length) return null;
+  const buckets = new Map<number, number[]>();
+  for (const i of opaque) {
+    const k = ((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4);
+    (buckets.get(k) ?? buckets.set(k, []).get(k)!).push(i);
+  }
+  const top = [...buckets.values()].sort((a, b) => b.length - a.length)[0];
+  const c = [0, 1, 2].map((k) => Math.round(top.reduce((s, i) => s + d[i + k], 0) / top.length)) as [number, number, number];
+  const is = (i: number) => d[i + 3] >= 128 && diff(d, i, c) <= 24;
+  const share = idx.filter(is).length / idx.length;
+  const fullSides = all.filter((side) => side.filter(is).length >= side.length * 0.95).length;
+  return share >= 0.6 || fullSides >= 2 ? c : null;
+}
+
+// Makes the background reachable from the edges transparent (soft at the logo's edges).
+function clearFromEdges(d: Uint8Array | Buffer, w: number, h: number, bg: [number, number, number]) {
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  const visit = (p: number) => {
+    if (seen[p]) return;
+    seen[p] = 1;
+    if (d[p * 4 + 3] >= 128 && diff(d, p * 4, bg) <= BG_FAR) stack.push(p);
+  };
+  for (let x = 0; x < w; x++) {
+    visit(x);
+    visit((h - 1) * w + x);
+  }
+  for (let y = 0; y < h; y++) {
+    visit(y * w);
+    visit(y * w + w - 1);
+  }
+  while (stack.length) {
+    const p = stack.pop()!;
+    const i = p * 4;
+    d[i + 3] = Math.round(d[i + 3] * Math.min(1, Math.max(0, (diff(d, i, bg) - BG_NEAR) / (BG_FAR - BG_NEAR))));
+    const x = p % w;
+    if (x > 0) visit(p - 1);
+    if (x < w - 1) visit(p + 1);
+    if (p >= w) visit(p - w);
+    if (p < w * (h - 1)) visit(p + w);
+  }
+}
+
+// Cut to what's visible.
+function cropToContent(d: Uint8Array, w: number, h: number): { data: Uint8Array; width: number; height: number } {
+  let [x0, y0, x1, y1] = [w, h, -1, -1];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      if (d[(y * w + x) * 4 + 3] > 24) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+  if (x1 < 0) return { data: d, width: w, height: h };
+  const cw = x1 - x0 + 1;
+  const ch = y1 - y0 + 1;
+  const out = new Uint8Array(cw * ch * 4);
+  for (let y = 0; y < ch; y++) out.set(d.subarray(((y + y0) * w + x0) * 4, ((y + y0) * w + x1 + 1) * 4), y * cw * 4);
+  return { data: out, width: cw, height: ch };
+}
+
+// Thin lines left at the edges (where a box met a frame), set apart from the logo by an empty gap: cleared.
+function clearSlivers(img: { data: Uint8Array; width: number; height: number }) {
+  const { data: d, width: w, height: h } = img;
+  const MAX = 6;
+  for (let pass = 0; pass < 2; pass++) {
+    const col = (x: number) => {
+      for (let y = 0; y < h; y++) if (d[(y * w + x) * 4 + 3] > 24) return true;
+      return false;
+    };
+    const row = (y: number) => {
+      for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 24) return true;
+      return false;
+    };
+    const clearCols = (from: number, to: number) => {
+      for (let y = 0; y < h; y++) for (let x = from; x < to; x++) d[(y * w + x) * 4 + 3] = 0;
+    };
+    const clearRows = (from: number, to: number) => {
+      d.fill(0, from * w * 4, to * w * 4);
+    };
+    for (let j = 1; j <= MAX && j < w / 4; j++) if (!col(j)) { clearCols(0, j); break; }
+    for (let j = 1; j <= MAX && j < w / 4; j++) if (!col(w - 1 - j)) { clearCols(w - j, w); break; }
+    for (let j = 1; j <= MAX && j < h / 4; j++) if (!row(j)) { clearRows(0, j); break; }
+    for (let j = 1; j <= MAX && j < h / 4; j++) if (!row(h - 1 - j)) { clearRows(h - j, h); break; }
+  }
+}
+
+function visibleShare(d: Uint8Array) {
+  let n = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 24) n++;
+  return n / (d.length / 4);
+}
+
+function shave(img: { data: Uint8Array; width: number; height: number }) {
+  const { data, width: w, height: h } = img;
+  const out = new Uint8Array((w - 2) * (h - 2) * 4);
+  for (let y = 1; y < h - 1; y++) out.set(data.subarray((y * w + 1) * 4, (y * w + w - 1) * 4), (y - 1) * (w - 2) * 4);
+  return { data: out, width: w - 2, height: h - 2 };
+}
+
+// The logo only: every background layer peeled off (black bars, then the white box...), the holes in the
+// letters cleared too, cut to the logo, and turned white if it wouldn't read on the navy.
+export function cleanLogo(src: Uint8Array | Buffer, w: number, h: number) {
+  // A logo that already has a transparent background is only trimmed: it's a proper cut-out.
+  let cutOut = false;
+  for (let i = 3; i < src.length && !cutOut; i += 4) cutOut = src[i] < 128;
+  let img = cropToContent(Uint8Array.from(src), w, h);
+  let last: [number, number, number] | null = null;
+  let shaved = 0;
+  for (let layer = 0; layer < 6 && !cutOut; layer++) {
+    const bg = borderColour(img.data, img.width, img.height);
+    // Past the outer layer only white, black or grey is peeled, so a coloured logo filling its edges stays.
+    if (bg && last && Math.max(...bg) - Math.min(...bg) > 40) break;
+    if (!bg) {
+      // a screenshot's blurred 1–3 px frame hides the background: shave it and look again
+      if (shaved >= 3 || img.width < 40 || img.height < 40 || !opaqueBorder(img.data, img.width, img.height)) break;
+      img = shave(img);
+      shaved++;
+      layer--;
+      continue;
+    }
+    const before = Uint8Array.from(img.data);
+    clearFromEdges(img.data, img.width, img.height, bg);
+    if (visibleShare(img.data) < 0.01) {
+      img.data = before; // that was the logo itself
+      break;
+    }
+    last = bg;
+    clearSlivers(img);
+    img = cropToContent(img.data, img.width, img.height);
+    shaved = 0;
+  }
+  if (last) {
+    // the innermost background also shows inside letters (the hole of an "o")
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const t = Math.min(1, Math.max(0, (diff(d, i, last) - BG_NEAR) / (BG_FAR - BG_NEAR)));
+      d[i + 3] = Math.round(d[i + 3] * t);
+    }
+    clearSlivers(img);
+    img = cropToContent(img.data, img.width, img.height);
+  }
+  // the backgrounds are gone by now: judge (and whiten) what's left as it is
+  const whitened = !logoReadsOnNavy(img.data, img.width, img.height, false) && whitenLogo(img.data, img.width, img.height, false);
+  return { ...img, whitened, cleaned: !!last };
+}
+
+// The client's logo next to Meska's: about the same visual weight (area) as the Meska logo in the top left,
+// within limits so a square logo isn't too tall and a long one isn't too wide. Sizes in PDF points.
+export const LOGO_AREA = 5600;
+export const LOGO_MAX_W = 190;
+export const LOGO_MAX_H = 62;
+export function logoSize(w: number, h: number) {
+  const aspect = w / h;
+  let width = Math.sqrt(LOGO_AREA * aspect);
+  let height = width / aspect;
+  if (height > LOGO_MAX_H) [height, width] = [LOGO_MAX_H, LOGO_MAX_H * aspect];
+  if (width > LOGO_MAX_W) [width, height] = [LOGO_MAX_W, LOGO_MAX_W / aspect];
+  return { width: Math.round(width * 10) / 10, height: Math.round(height * 10) / 10 };
 }
 
 // ---------- The certificates dashboard: one row per training ----------
