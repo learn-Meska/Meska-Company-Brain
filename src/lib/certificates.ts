@@ -5,6 +5,7 @@ import { renderCertificates } from "./certificate-pdf";
 import {
   DEFAULT_CERTIFICATES,
   LEAD_DAYS,
+  certStage,
   cleanNames,
   daysUntil,
   fillLine,
@@ -14,6 +15,7 @@ import {
   missingParts,
   readyBy,
   trainingKey,
+  type CertStage,
   type CertificateSettings,
 } from "./certificate";
 import { esc } from "./email";
@@ -22,7 +24,7 @@ import { notify, userById } from "./notify";
 import { getSetting } from "./scoring";
 import { getCurrentUser } from "./auth";
 import { notFound } from "next/navigation";
-import { db } from "./supabase";
+import { db, fetchAll } from "./supabase";
 
 export const BUCKET = "certificates";
 const DEAD = ["cancelled", "rejected"];
@@ -247,3 +249,75 @@ export async function runCertificates(today = todayISO()) {
   return out;
 }
 
+
+// ---------- Dashboard ----------
+
+export type CertificateRow = {
+  key: string;
+  bookingId: string;
+  client: string;
+  program: string;
+  days: number;
+  lastDate: string;
+  readyBy: string;
+  hasLogo: boolean;
+  names: number;
+  namesFrom: "pasted" | "deal" | "none";
+  stage: CertStage;
+  emailedAt: string | null;
+  lastReminder: string | null;
+};
+
+// Every training whose last day is from `pastDays` ago onwards, one row each, nearest last day first.
+export async function certificatesOverview(today = todayISO(), pastDays = 30): Promise<CertificateRow[]> {
+  const from = new Date(Date.parse(today) - (pastDays + 120) * 86_400_000).toISOString().slice(0, 10);
+  const since = new Date(Date.parse(today) - pastDays * 86_400_000).toISOString().slice(0, 10);
+  const { data } = await fetchAll<Day>((a, b) => db().from("bookings").select(DAY).gte("date", from).not("status", "in", `(${DEAD.join(",")})`).order("id").range(a, b));
+  const groups = new Map<string, Day[]>();
+  for (const d of data) {
+    if (/^qa\b/i.test(d.program_name.trim())) continue;
+    const k = trainingKey(d);
+    groups.set(k, [...(groups.get(k) ?? []), d]);
+  }
+  const live = [...groups.entries()]
+    .map(([key, days]) => ({ key, days: days.sort((x, y) => x.date.localeCompare(y.date)) }))
+    .filter((g) => g.days[g.days.length - 1].date >= since);
+  const keys = live.map((g) => g.key);
+  const dealIds = [...new Set(live.map((g) => g.days[0].deal_id).filter((x): x is string => !!x))];
+  const [rows, deals, people] = await Promise.all([
+    keys.length ? fetchAll<Row>((a, b) => db().from("training_certificates").select(ROW).in("training_key", keys).order("training_key").range(a, b)) : Promise.resolve({ data: [] as Row[] }),
+    dealIds.length ? db().from("deals").select("id, company_name").in("id", dealIds) : Promise.resolve({ data: [] }),
+    dealIds.length ? fetchAll<{ deal_id: string }>((a, b) => db().from("deal_participants").select("deal_id").in("deal_id", dealIds).order("id").range(a, b)) : Promise.resolve({ data: [] as { deal_id: string }[] }),
+  ]);
+  const rowOf = new Map(rows.data.map((r) => [r.training_key, r]));
+  const company = new Map(((deals.data ?? []) as { id: string; company_name: string | null }[]).map((d) => [d.id, d.company_name]));
+  const dealCount = new Map<string, number>();
+  for (const p of people.data) dealCount.set(p.deal_id, (dealCount.get(p.deal_id) ?? 0) + 1);
+
+  return live
+    .map(({ key, days }) => {
+      const first = days[0];
+      const last = days[days.length - 1];
+      const r = rowOf.get(key) ?? null;
+      const own = cleanNames(r?.names ?? []).length;
+      const fromDeal = first.deal_id ? (dealCount.get(first.deal_id) ?? 0) : 0;
+      const names = own || fromDeal;
+      const hasLogo = !!r?.logo_path;
+      return {
+        key,
+        bookingId: first.id,
+        client: (first.deal_id && company.get(first.deal_id)) || first.program_name,
+        program: first.program_name,
+        days: new Set(days.map((d) => d.date)).size,
+        lastDate: last.date,
+        readyBy: readyBy(last.date),
+        hasLogo,
+        names,
+        namesFrom: own ? ("pasted" as const) : fromDeal ? ("deal" as const) : ("none" as const),
+        stage: certStage({ today, lastDate: last.date, names, hasLogo, emailedAt: r?.ready_sent_at ?? null }),
+        emailedAt: r?.ready_sent_at ?? null,
+        lastReminder: r?.missing_sent_on ?? null,
+      };
+    })
+    .sort((a, b) => a.lastDate.localeCompare(b.lastDate));
+}

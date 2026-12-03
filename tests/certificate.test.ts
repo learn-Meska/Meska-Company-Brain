@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  certStage,
   NAME_MAX,
   NAME_MIN,
   NAME_WIDTH,
@@ -125,5 +126,22 @@ describe("logo on the navy", () => {
     const p = picture([10, 10, 10, 255], [20, 20, 20, 255]);
     p.d.set([200, 0, 0, 255], 0); // corners differ
     expect(whitenLogo(p.d, p.w, p.h)).toBe(false);
+  });
+});
+
+describe("certStage", () => {
+  const base = { today: "2026-12-03", lastDate: "2026-12-10", names: 0, hasLogo: false, emailedAt: null };
+  it("missing before the ready-by date, late after it", () => {
+    expect(certStage(base)).toBe("missing");
+    expect(certStage({ ...base, today: "2026-12-08" })).toBe("late");
+    expect(certStage({ ...base, names: 5 })).toBe("missing");
+  });
+  it("ready when complete, emailed once sent", () => {
+    expect(certStage({ ...base, names: 5, hasLogo: true })).toBe("ready");
+    expect(certStage({ ...base, names: 5, hasLogo: true, emailedAt: "2026-12-05T07:00:00Z" })).toBe("emailed");
+  });
+  it("over and never sent", () => {
+    expect(certStage({ ...base, today: "2026-12-11" })).toBe("not_sent");
+    expect(certStage({ ...base, today: "2026-12-11", names: 3, hasLogo: true, emailedAt: "x" })).toBe("emailed");
   });
 });
