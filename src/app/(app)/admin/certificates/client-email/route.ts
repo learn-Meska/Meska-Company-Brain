@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   const t = data ? await trainingCertificates(data as { id: string; deal_id: string | null; batch_id: string | null }) : null;
   if (!t?.lastDate) return new NextResponse("Not found", { status: 404 });
   const name = p.get("name") || (data as { contact_name: string | null }).contact_name || "";
-  const { subject, html } = await clientRequestFor(t, name, { names: p.get("names") === "1", logo: p.get("logo") === "1" }, { name: me.full_name, email: me.email });
+  const { subject, html } = await clientRequestFor(t, name, { names: p.get("names") === "1", logo: p.get("logo") === "1" });
   // the Meska logo is attached to the real email; here it's served from the site
   const page = html
     .replace("cid:meska-logo", "/brand/logo-horizontal-white-text.png")

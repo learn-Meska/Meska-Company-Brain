@@ -49,7 +49,7 @@ export function AskClient(props: { bookingId: string; client: string; program: s
                   The logo (white and regular versions)
                 </label>
               </fieldset>
-              <p className="text-xs text-muted">You&apos;re in CC and their reply comes to you. A name or email typed here is saved on the training.</p>
+              <p className="text-xs text-muted">Sent from the system, signed by the Meska AI team, with you in CC. A name or email typed here is saved on the training.</p>
               <div className="flex items-center gap-3">
                 <Submit pending="Sending…">Send email</Submit>
                 <a href={preview} target="_blank" rel="noreferrer" className="text-xs font-semibold text-royal hover:underline">

@@ -368,7 +368,7 @@ export async function certificatesOverview(today = todayISO()): Promise<Certific
 // ---------- Asking the client ----------
 
 // The email asking the client's point of contact for what's missing, as it will be sent.
-export async function clientRequestFor(t: TrainingCertificates, contactName: string, ask: { names: boolean; logo: boolean }, sender: { name: string; email: string }, today = todayISO()) {
+export async function clientRequestFor(t: TrainingCertificates, contactName: string, ask: { names: boolean; logo: boolean }, today = todayISO()) {
   const { data } = t.dealId ? await db().from("deals").select("company_name").eq("id", t.dealId).maybeSingle() : { data: null };
   const client = (data as { company_name: string | null } | null)?.company_name || t.program;
   // a day before the certificates must be ready, so there's time to print them
@@ -382,6 +382,5 @@ export async function clientRequestFor(t: TrainingCertificates, contactName: str
     deadline: due >= today ? fmtDate(due, { weekday: "long", day: "numeric", month: "long" }) : null,
     askNames: ask.names,
     askLogo: ask.logo,
-    sender,
   });
 }

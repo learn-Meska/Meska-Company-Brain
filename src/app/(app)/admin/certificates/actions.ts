@@ -28,8 +28,8 @@ export async function saveCertificateSettings(fd: FormData) {
   return { ok: "Saved. Trainings without their own wording use it from now on." };
 }
 
-// Emails the client's point of contact asking for the attendee list and/or the logo (white and regular), with the
-// sender in CC and as the reply-to address. A name or email typed here is saved on every day of the training.
+// Emails the client's point of contact, from the system and signed by the Meska AI team, asking for the attendee
+// list and/or the logo (white and regular), with the person who sent it in CC. A name or email typed here is saved on every day of the training.
 export async function askClientForCertificates(fd: FormData) {
   const me = await requireCertificateManager();
   const bookingId = String(fd.get("booking_id") ?? "");
@@ -48,8 +48,8 @@ export async function askClientForCertificates(fd: FormData) {
   const q = db().from("bookings").update({ contact_name: name, contact_email: email });
   await (t.dealId ? q.eq("deal_id", t.dealId) : day!.batch_id ? q.eq("batch_id", day!.batch_id) : q.eq("id", bookingId));
 
-  const { subject, html } = await clientRequestFor(t, name, ask, { name: me.full_name, email: me.email });
-  const sent = await sendEmail(email, subject, html, [], { cc: me.email, replyTo: me.email });
+  const { subject, html } = await clientRequestFor(t, name, ask);
+  const sent = await sendEmail(email, subject, html, [], { cc: me.email });
   if (!sent) return { error: "The email couldn't be sent. Please try again." };
   await db()
     .from("training_certificates")
@@ -57,5 +57,5 @@ export async function askClientForCertificates(fd: FormData) {
   await audit(me.id, "certificate_client_request", bookingId, { to: email, names: ask.names, logo: ask.logo });
   revalidatePath("/admin/certificates");
   revalidatePath(`/dashboard/${bookingId}`);
-  return { ok: `Sent to ${email}, with you in CC. Their reply comes to you.` };
+  return { ok: `Sent to ${email}, with you in CC.` };
 }

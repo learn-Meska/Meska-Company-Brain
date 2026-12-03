@@ -425,7 +425,6 @@ export type ClientRequest = {
   deadline: string | null; // formatted; null when there's no time left: "as soon as you can"
   askNames: boolean;
   askLogo: boolean;
-  sender: { name: string; email: string };
 };
 
 // The email to the client's point of contact: thanks, why we need it, exactly what to send, and by when.
@@ -455,7 +454,7 @@ export function clientRequestEmail(r: ClientRequest) {
 <ol style="margin:0 0 16px;padding-left:20px">${items}</ol>
 <p style="margin:0 0 14px">Could you please reply to this email with ${r.askNames && r.askLogo ? "them" : "it"} ${by}? That gives us time to prepare and print the certificates before the last session.</p>
 <p style="margin:0 0 20px">If you have any questions, just reply here and we'll be happy to help.</p>
-<p style="margin:0">Best regards,<br><b>${h(r.sender.name)}</b><br>Meska AI<br><a href="mailto:${h(r.sender.email)}" style="color:#1D4ED8">${h(r.sender.email)}</a></p>
+<p style="margin:0">Best regards,<br><b>The Meska AI Team</b></p>
 </td></tr>
 <tr><td style="padding:16px 28px;background:#F5F7FC;font-size:11.5px;color:#97A3B8">© 2026 Meska AI</td></tr>
 </table></td></tr></table></body></html>`;

@@ -222,7 +222,6 @@ describe("clientRequestEmail", () => {
     deadline: "Wednesday, 2 December",
     askNames: true,
     askLogo: true,
-    sender: { name: "Amr Khattab", email: "amr@example.com" },
   };
   it("thanks them, asks for both, with the white and regular logo, and a date", () => {
     const { subject, html } = clientRequestEmail(base);
@@ -233,6 +232,7 @@ describe("clientRequestEmail", () => {
     expect(html).toContain("<b>white logo</b>");
     expect(html).toContain("<b>regular (coloured) logo</b>");
     expect(html).toContain("by <b>Wednesday, 2 December</b>");
+    expect(html).toContain("The Meska AI Team");
   });
   it("asks only for what's missing", () => {
     const { subject, html } = clientRequestEmail({ ...base, askNames: false, deadline: null });
