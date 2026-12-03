@@ -1,9 +1,8 @@
 import { CertificateLogo, CertificateNames, CertificateWording } from "@/components/certificate-fields";
-import { READY_DAYS, missingParts, readyBy } from "@/lib/certificate";
-import { BUCKET, trainingCertificates } from "@/lib/certificates";
+import { LEAD_DAYS, READY_DAYS, missingParts, readyBy } from "@/lib/certificate";
+import { logoImage, trainingCertificates } from "@/lib/certificates";
 import { fmtDate, todayISO } from "@/lib/format";
 import { hasUnprintable } from "@/lib/pdf-text";
-import { db } from "@/lib/supabase";
 
 // Certificates of completion for one training: what's in, what's missing, the wording and the PDF.
 // Certificate managers only (settings.certificates.managers).
@@ -13,7 +12,7 @@ export async function CertificatesCard({ booking }: { booking: { id: string; dea
   const missing = missingParts({ live: true, days: t.days, lastDate: t.lastDate, names: t.names.length, hasLogo: !!t.logo });
   const due = readyBy(t.lastDate);
   const over = todayISO() > t.lastDate;
-  const logoUrl = t.logo ? (await db().storage.from(BUCKET).createSignedUrl(t.logo.path, 600)).data?.signedUrl ?? null : null;
+  const shown = t.logo ? await logoImage(t.logo.path).catch(() => null) : null;
   const unprintable = t.names.filter((n) => hasUnprintable(n));
   const sent = t.row?.ready_sent_at;
   return (
@@ -30,12 +29,12 @@ export async function CertificatesCard({ booking }: { booking: { id: string; dea
         {t.days} day{t.days === 1 ? "" : "s"}, last day {fmtDate(t.lastDate, { weekday: "short", day: "numeric", month: "short" })}.{" "}
         {over
           ? "The training is over."
-          : `Needed by ${fmtDate(due, { weekday: "short", day: "numeric", month: "short" })} (${READY_DAYS} days before the last day). They're emailed to you as soon as nothing is missing, from 6 days before; anything missing is emailed once a day.`}
+          : `Needed by ${fmtDate(due, { weekday: "short", day: "numeric", month: "short" })} (${READY_DAYS} days before the last day). They're emailed to you as soon as nothing is missing, from ${LEAD_DAYS} days before; anything missing is emailed once a day from then.`}
         {sent && ` Last emailed ${fmtDate(sent.slice(0, 10), { day: "numeric", month: "short" })}.`}
       </p>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <CertificateLogo bookingId={booking.id} logo={t.logo ? { name: t.logo.name, url: logoUrl } : null} />
+        <CertificateLogo bookingId={booking.id} logo={t.logo ? { name: t.logo.name, url: shown ? `/bookings/${booking.id}/certificate-logo?v=${encodeURIComponent(t.logo.path)}` : null, whitened: !!shown?.whitened } : null} />
         <div className="space-y-2">
           <h3 className="text-sm font-semibold">Attendees ({t.names.length})</h3>
           {t.namesFromDeal && <p className="text-xs text-muted">From the deal&apos;s participant list. Edit them here to use your own list on the certificates (the deal keeps its list).</p>}

@@ -17,8 +17,9 @@ function Note({ m }: { m: Msg }) {
   return null;
 }
 
-// The client's logo, top right of every certificate (PNG or JPG; a white or transparent logo reads best on the navy).
-export function CertificateLogo({ bookingId, logo }: { bookingId: string; logo: { name: string; url: string | null } | null }) {
+// The client's logo, top right of every certificate: uploaded, or pasted (Ctrl+V / ⌘V) into the box. A logo that
+// wouldn't show on the navy is put on the certificates in white.
+export function CertificateLogo({ bookingId, logo }: { bookingId: string; logo: { name: string; url: string | null; whitened: boolean } | null }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -60,8 +61,25 @@ export function CertificateLogo({ bookingId, logo }: { bookingId: string; logo: 
           <span className="truncate text-xs text-white/80">{logo.name}</span>
         </div>
       ) : (
-        <p className="text-sm text-muted">Not uploaded yet. It goes top right, on the navy background, so a white or transparent PNG works best.</p>
+        <p className="text-sm text-muted">Not added yet. It goes top right, on the navy background.</p>
       )}
+      {logo?.whitened && <p className="text-xs text-muted">Shown in white on the certificates, because the original wouldn&apos;t stand out on the navy.</p>}
+      <div
+        tabIndex={0}
+        role="button"
+        aria-label="Paste the logo here"
+        className={`rounded-lg border border-dashed border-line px-3 py-3 text-center text-xs text-muted outline-none focus:border-ds-primary focus:text-ink ${busy ? "pointer-events-none opacity-70" : ""}`}
+        onPaste={(e) => {
+          const item = [...e.clipboardData.items].find((i) => i.kind === "file" && i.type.startsWith("image/"));
+          const file = item?.getAsFile();
+          if (file) {
+            e.preventDefault();
+            upload(new File([file], file.name && file.name !== "image.png" ? file.name : "pasted-logo.png", { type: file.type }));
+          } else setM({ error: "There's no picture on the clipboard. Copy the logo itself (right-click it → Copy image), then paste." });
+        }}
+      >
+        {busy ? "Uploading…" : "Click here, then paste the logo (Ctrl+V / ⌘V)"}
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <label className={`ds-btn ds-btn-outline cursor-pointer ${busy ? "pointer-events-none opacity-70" : ""}`}>
           {busy ? "Uploading…" : logo ? "Replace logo" : "Upload logo"}

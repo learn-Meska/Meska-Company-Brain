@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "crypto";
+import sharp from "sharp";
 import { renderCertificates } from "./certificate-pdf";
 import {
   DEFAULT_CERTIFICATES,
@@ -8,6 +9,8 @@ import {
   daysUntil,
   fillLine,
   inWindow,
+  logoReadsOnNavy,
+  whitenLogo,
   missingParts,
   readyBy,
   trainingKey,
@@ -113,15 +116,24 @@ export async function trainingCertificates(day: Pick<Day, "id" | "deal_id" | "ba
   };
 }
 
-async function logoImage(path: string) {
+// The logo as it goes on the certificates: as uploaded when it reads on the navy, otherwise in white
+// (a solid background such as a JPG's white box is removed first).
+export async function prepareLogo(original: Buffer) {
+  const { data, info } = await sharp(original).rotate().resize({ width: 1000, height: 1000, fit: "inside", withoutEnlargement: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const whitened = !logoReadsOnNavy(data, info.width, info.height) && whitenLogo(data, info.width, info.height);
+  const png = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
+  return { data: png, format: "png" as const, whitened };
+}
+
+export async function logoImage(path: string) {
   const { data } = await db().storage.from(BUCKET).download(path);
   if (!data) return null;
-  return { data: Buffer.from(await data.arrayBuffer()), format: /\.png$/i.test(path) ? ("png" as const) : ("jpg" as const) };
+  return prepareLogo(Buffer.from(await data.arrayBuffer()));
 }
 
 export async function certificatesPdf(t: TrainingCertificates) {
   const logo = t.logo ? await logoImage(t.logo.path) : null;
-  return renderCertificates({ names: t.names, line1: t.line1, line2: t.line2, logo });
+  return renderCertificates({ names: t.names, line1: t.line1, line2: t.line2, logo: logo && { data: logo.data, format: logo.format } });
 }
 
 export const pdfName = (t: Pick<TrainingCertificates, "program">) => `Certificates - ${t.program.replace(/[^\w\- ]+/g, "_").trim() || "training"}.pdf`;
