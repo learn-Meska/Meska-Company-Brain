@@ -194,3 +194,24 @@ export const nameKey = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim(
 
 // The sticky-note colour on the calendar, like bookings: delivered is green.
 export const b2cNote = (r: Pick<B2CRow, "status" | "delivered">) => (r.delivered ? "delivered" : r.status);
+
+// ---------- The trainer confirms ----------
+
+export type B2CPrevious = { trainer_id: string | null; status: B2CStatus; trainer_asked_at: string | null; trainer_responded_at: string | null; trainer_comment: string | null };
+
+// What an uploaded row saves about the trainer's confirmation. A new trainer on an upcoming session must confirm
+// it themselves ("awaiting_trainer", emailed to confirm); the sheet can't mark it confirmed for them. Otherwise the
+// trainer's earlier answer is kept.
+export function b2cConfirmState(r: Pick<B2CRow, "status" | "delivered" | "date">, trainerId: string | null, prev: B2CPrevious | undefined, today: string) {
+  const upcoming = !r.delivered && r.status !== "cancelled" && r.date >= today;
+  if (trainerId && upcoming && (!prev || prev.trainer_id !== trainerId))
+    return { status: "awaiting_trainer" as B2CStatus, trainer_asked_at: null, trainer_responded_at: null, trainer_comment: null };
+  const same = !!prev && prev.trainer_id === trainerId;
+  const status: B2CStatus = same && upcoming && trainerId && prev.status === "awaiting_trainer" && r.status === "confirmed" ? "awaiting_trainer" : r.status;
+  return {
+    status,
+    trainer_asked_at: same ? prev.trainer_asked_at : null,
+    trainer_responded_at: same ? prev.trainer_responded_at : null,
+    trainer_comment: same ? prev.trainer_comment : null,
+  };
+}

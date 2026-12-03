@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/supabase";
 import { cronAuthorized } from "@/lib/cron";
+import { askB2CTrainers } from "@/lib/b2c-confirm";
 import { runCertificates } from "@/lib/certificates";
 import { esc, retryFailedEmails } from "@/lib/email";
 import { deadlineDay, fmtDate, fmtTime, ordinal, todayISO, trainerTitle } from "@/lib/format";
@@ -147,6 +148,8 @@ export async function GET(request: NextRequest) {
   }
   // Certificates of completion: emailed when ready, or what's missing, near each training's last day.
   const certificates = await runCertificates().catch((e) => (console.error("[certificates]", e), { error: true }));
+  // B2C sessions with a new trainer who hasn't been asked to confirm yet (e.g. assigned outside an upload)
+  const b2cAsked = await askB2CTrainers().catch((e) => (console.error("[askB2CTrainers]", e), 0));
 
-  return NextResponse.json({ ...out, certificates, retried: await retryFailedEmails() });
+  return NextResponse.json({ ...out, certificates, b2cAsked, retried: await retryFailedEmails() });
 }

@@ -1,6 +1,6 @@
 // B2C sessions template: the header check and every row's validation (pure rules in src/lib/b2c.ts).
 import { describe, expect, it } from "vitest";
-import { B2C_COLUMNS, cellDate, cellTime, checkB2CSheet, headerProblem, parseB2CRow } from "@/lib/b2c";
+import { B2C_COLUMNS, b2cConfirmState, cellDate, cellTime, checkB2CSheet, headerProblem, parseB2CRow, type B2CPrevious } from "@/lib/b2c";
 
 const head = [...B2C_COLUMNS];
 // A row the way the Excel reader returns it: Date cells, times on 30 Dec 1899, Weekday as a formula.
@@ -81,5 +81,26 @@ describe("B2C sheet", () => {
     const r = checkB2CSheet([head, row(), [null, null, ""], row({ 4: "Session 1" })]);
     expect(r.rows).toHaveLength(1);
     expect(r.errors).toEqual(["Row 4: AI Copilot Diploma W16 Day 1 is already on row 2."]);
+  });
+});
+
+describe("b2cConfirmState", () => {
+  const row = { status: "confirmed" as const, delivered: false, date: "2026-12-20" };
+  const today = "2026-12-03";
+  const prev = (o: Partial<B2CPrevious> = {}): B2CPrevious => ({ trainer_id: "t1", status: "confirmed", trainer_asked_at: "2026-12-01T07:00:00Z", trainer_responded_at: "2026-12-01T08:00:00Z", trainer_comment: null, ...o });
+  it("a new trainer on an upcoming session must confirm it", () => {
+    expect(b2cConfirmState(row, "t2", prev(), today)).toEqual({ status: "awaiting_trainer", trainer_asked_at: null, trainer_responded_at: null, trainer_comment: null });
+    expect(b2cConfirmState(row, "t1", undefined, today).status).toBe("awaiting_trainer");
+  });
+  it("keeps the answer when the trainer is the same", () => {
+    expect(b2cConfirmState(row, "t1", prev(), today)).toEqual({ status: "confirmed", trainer_asked_at: "2026-12-01T07:00:00Z", trainer_responded_at: "2026-12-01T08:00:00Z", trainer_comment: null });
+    // the sheet can't confirm for the trainer
+    expect(b2cConfirmState(row, "t1", prev({ status: "awaiting_trainer", trainer_responded_at: null }), today).status).toBe("awaiting_trainer");
+  });
+  it("past, delivered, cancelled or trainer-less sessions follow the sheet", () => {
+    expect(b2cConfirmState({ ...row, date: "2026-11-30" }, "t2", prev(), today).status).toBe("confirmed");
+    expect(b2cConfirmState({ ...row, delivered: true }, "t2", prev(), today).status).toBe("confirmed");
+    expect(b2cConfirmState({ ...row, status: "cancelled" }, "t2", prev(), today).status).toBe("cancelled");
+    expect(b2cConfirmState({ ...row, status: "needs_trainer" }, null, prev(), today).status).toBe("needs_trainer");
   });
 });
