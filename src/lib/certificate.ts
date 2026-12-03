@@ -1,7 +1,8 @@
 // Certificates of completion: the rules, without a database, so they can be tested.
 
-export type CertificateSettings = { line1: string; line2: string; recipients: string[] };
-export const DEFAULT_CERTIFICATES: CertificateSettings = { line1: "For Completing {days} Days of Meska’s AI Training", line2: "{date}", recipients: [] };
+// managers: the only logins that see and change certificates (by user id); recipients: who gets the emails.
+export type CertificateSettings = { line1: string; line2: string; recipients: string[]; managers: string[] };
+export const DEFAULT_CERTIFICATES: CertificateSettings = { line1: "For Completing {days} Days of Meska’s AI Training", line2: "{date}", recipients: [], managers: [] };
 export const MAX_LINE = 200;
 export const MAX_NAMES = 500;
 export const MAX_NAME = 80;

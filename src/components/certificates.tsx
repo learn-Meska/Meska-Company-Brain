@@ -6,7 +6,7 @@ import { hasUnprintable } from "@/lib/pdf-text";
 import { db } from "@/lib/supabase";
 
 // Certificates of completion for one training: what's in, what's missing, the wording and the PDF.
-// Admins and Training Excellence only (te.edit).
+// Certificate managers only (settings.certificates.managers).
 export async function CertificatesCard({ booking }: { booking: { id: string; deal_id: string | null; batch_id: string | null } }) {
   const t = await trainingCertificates(booking);
   if (!t || !t.lastDate) return null;

@@ -1,4 +1,5 @@
 import { Bell } from "@/components/bell";
+import { managesCertificates } from "@/lib/certificates";
 import { Nav, type NavItem } from "@/components/nav";
 import { can, canEditSettings, requireUser, ROLE_LABEL } from "@/lib/auth";
 import { setViewAs, signOut } from "@/app/auth/actions";
@@ -23,7 +24,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (u.role === "growth") items.push({ href: "/bookings", label: { all: "All bookings", team: "Team bookings", own: "My bookings" }[dealScope(u)] });
     if (has("te.trainers") || has("te.find") || has("te.assign")) items.push({ href: "/trainers", label: "Trainers" });
     if (has("content.view")) items.push({ href: "/content", label: "Content requests" });
-    if (canEditSettings(u)) items.push({ href: "/admin/feedback-form", label: "Feedback form" }, { href: "/admin/certificates", label: "Certificates" });
+    if (canEditSettings(u)) items.push({ href: "/admin/feedback-form", label: "Feedback form" });
+    if (await managesCertificates(u)) items.push({ href: "/admin/certificates", label: "Certificates" });
     if (u.role === "admin") items.push({ href: "/feedback", label: "Feedback" }, { href: "/admin/settings", label: "Scoring & lists" }, { href: "/admin/users", label: "Team & access" }, { href: "/admin/b2c", label: "Add B2C data" }, { href: "/admin/feedback", label: "Feedback import" }, { href: "/admin/logs", label: "Activity log" });
     else if (canEditSettings(u)) items.push({ href: "/admin/settings", label: "Scoring & lists" });
   }

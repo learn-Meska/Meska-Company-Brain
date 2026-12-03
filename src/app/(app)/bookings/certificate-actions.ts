@@ -1,15 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAccess } from "@/lib/auth";
 import { cleanNames, lineError, namesError, trainingKey } from "@/lib/certificate";
-import { BUCKET, sendIfReady, trainingCertificates } from "@/lib/certificates";
+import { BUCKET, requireCertificateManager, sendIfReady, trainingCertificates } from "@/lib/certificates";
 import { isUuid } from "@/lib/format";
 import { audit } from "@/lib/notify";
 import { db } from "@/lib/supabase";
 
 // Certificates: the client's logo, the attendee names (trainings without a deal) and this training's wording.
-// Admins and Training Excellence (te.edit). Every change that completes the certificates emails them right away
+// Only the certificate managers (settings.certificates.managers). Every change that completes the certificates emails them right away
 // when the last day is near (sendIfReady); otherwise the daily check does it.
 
 type Day = { id: string; deal_id: string | null; batch_id: string | null };
@@ -45,7 +44,7 @@ const sentNote = (sent: boolean) => (sent ? " The certificates were emailed." : 
 
 // Files go straight from the browser to storage with a one-time signed URL.
 export async function createLogoUpload(bookingId: string, fileName: string) {
-  await requireAccess("te.edit");
+  await requireCertificateManager();
   const d = await dayOf(bookingId);
   if (!d) return { error: "Training not found." };
   const ext = /\.png$/i.test(String(fileName)) ? "png" : "jpg";
@@ -56,7 +55,7 @@ export async function createLogoUpload(bookingId: string, fileName: string) {
 }
 
 export async function saveLogo(bookingId: string, path: string, fileName: string) {
-  const me = await requireAccess("te.edit");
+  const me = await requireCertificateManager();
   const d = await dayOf(bookingId);
   if (!d) return { error: "Training not found." };
   if (typeof path !== "string" || !new RegExp(`^${safeKey(trainingKey(d))}/logo-\\d+\\.(png|jpg)$`).test(path)) return { error: "Invalid upload." };
@@ -69,7 +68,7 @@ export async function saveLogo(bookingId: string, path: string, fileName: string
 }
 
 export async function removeLogo(bookingId: string) {
-  const me = await requireAccess("te.edit");
+  const me = await requireCertificateManager();
   const d = await dayOf(bookingId);
   if (!d) return { error: "Training not found." };
   const { data: old } = await db().from("training_certificates").select("logo_path").eq("training_key", trainingKey(d)).maybeSingle();
@@ -83,7 +82,7 @@ export async function removeLogo(bookingId: string) {
 
 // The attendee names of a training without a deal (a deal's names are its participant list).
 export async function saveCertificateNames(bookingId: string, names: string[]) {
-  const me = await requireAccess("te.edit");
+  const me = await requireCertificateManager();
   const d = await dayOf(bookingId);
   if (!d) return { error: "Training not found." };
   if (d.deal_id) return { error: "This training's names come from the deal's participant list." };
@@ -98,7 +97,7 @@ export async function saveCertificateNames(bookingId: string, names: string[]) {
 
 // This training's wording; an empty line uses the default.
 export async function saveCertificateWording(bookingId: string, fd: FormData) {
-  const me = await requireAccess("te.edit");
+  const me = await requireCertificateManager();
   const d = await dayOf(bookingId);
   if (!d) return { error: "Training not found." };
   const reset = fd.get("reset") === "1";

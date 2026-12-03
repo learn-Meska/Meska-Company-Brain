@@ -21,6 +21,7 @@ import { canReopen } from "@/lib/delivery";
 import { editsGrowthTraining, seesDealOf } from "@/lib/team-people";
 import { TeamFeedbackCard } from "@/components/team-feedback";
 import { CertificatesCard } from "@/components/certificates";
+import { managesCertificates } from "@/lib/certificates";
 import { seesTeamFeedback } from "@/lib/team-feedback";
 import { ChangeRequestBanner, ChangeRequestSection } from "@/components/change-requests";
 import { trainingChangeRequests } from "@/lib/change-requests";
@@ -95,7 +96,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
 
       {seesTeamFeedback(me.role) && b.status !== "cancelled" && <TeamFeedbackCard booking={b} me={me} />}
 
-      {can(me, "te.edit") && b.status !== "cancelled" && <CertificatesCard booking={b} />}
+      {b.status !== "cancelled" && (await managesCertificates(me)) && <CertificatesCard booking={b} />}
 
       {ACTIVE_STATUSES.includes(b.status) && (can(me, "te.edit") || ownRequest) && (
         <section className="card">

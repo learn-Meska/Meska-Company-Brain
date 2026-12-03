@@ -1,20 +1,19 @@
 import { Form, Submit } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
-import { requireSettingsEditor } from "@/lib/auth";
 import { LEAD_DAYS, MAX_LINE, READY_DAYS, fillLine } from "@/lib/certificate";
-import { certificateSettings } from "@/lib/certificates";
+import { certificateSettings, requireCertificateManager } from "@/lib/certificates";
 import { db } from "@/lib/supabase";
 import { saveCertificateSettings } from "./actions";
 
-// Company admins and Training Excellence: the certificates' default wording and who gets their emails.
+// Certificate managers only: the certificates' default wording and who gets their emails.
 export default async function CertificatesSettingsPage() {
-  await requireSettingsEditor();
+  await requireCertificateManager();
   const [s, { data }] = await Promise.all([certificateSettings(), db().from("app_users").select("id, full_name, email, roles").overlaps("roles", ["admin", "approver"]).order("full_name")]);
   const people = (data ?? []) as { id: string; full_name: string; email: string }[];
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Training Excellence"
+        kicker="Settings"
         title="Certificates"
         lead={`Every B2B training gets certificates of completion: one page per attendee, with the client's logo. They're emailed as a PDF as soon as the logo and the attendee list are in, from ${LEAD_DAYS} days before the last day, and must be ready ${READY_DAYS} days before it. Anything missing is emailed once a day. Each training can change its own wording in its Certificates box.`}
       />

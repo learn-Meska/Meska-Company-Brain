@@ -26,9 +26,9 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('certificates', 'certificates', false, 5242880, array['image/png', 'image/jpeg'])
 on conflict (id) do nothing;
 
--- Default wording ({days} and {date} are filled in) and who gets the emails (Amr Khattab).
+-- Default wording ({days} and {date} are filled in), who gets the emails and who may manage certificates: Amr Khattab only.
 insert into public.settings (key, value)
-values ('certificates', '{"line1": "For Completing {days} Days of Meska’s AI Training", "line2": "{date}", "recipients": ["90c787f7-5651-450a-af2c-65877cda2794"]}')
+values ('certificates', '{"line1": "For Completing {days} Days of Meska’s AI Training", "line2": "{date}", "recipients": ["90c787f7-5651-450a-af2c-65877cda2794"], "managers": ["90c787f7-5651-450a-af2c-65877cda2794"]}')
 on conflict (key) do nothing;
 
 notify pgrst, 'reload schema';

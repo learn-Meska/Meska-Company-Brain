@@ -17,6 +17,8 @@ import { esc } from "./email";
 import { fmtDate, todayISO } from "./format";
 import { notify, userById } from "./notify";
 import { getSetting } from "./scoring";
+import { getCurrentUser } from "./auth";
+import { notFound } from "next/navigation";
 import { db } from "./supabase";
 
 export const BUCKET = "certificates";
@@ -39,6 +41,17 @@ const DAY = "id, deal_id, batch_id, program_name, date, day_number, status";
 
 export async function certificateSettings(): Promise<CertificateSettings> {
   return { ...DEFAULT_CERTIFICATES, ...(await getSetting<Partial<CertificateSettings>>("certificates", {})) };
+}
+
+// Certificates are managed only by the logins listed in settings.certificates.managers.
+export async function managesCertificates(u: { id: string } | null) {
+  return !!u && (await certificateSettings()).managers.includes(u.id);
+}
+
+export async function requireCertificateManager() {
+  const u = await getCurrentUser();
+  if (!u || !(await managesCertificates(u))) notFound();
+  return u;
 }
 
 export type TrainingCertificates = {
