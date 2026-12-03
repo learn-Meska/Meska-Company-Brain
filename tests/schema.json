@@ -199,6 +199,8 @@
     "updated_by",
     "updated_at",
     "sent_names",
-    "prev_sent_names"
+    "prev_sent_names",
+    "client_request_sent_at",
+    "client_request_to"
   ]
 }

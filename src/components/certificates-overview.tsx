@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AskClient } from "@/components/ask-client";
 import { CERT_STAGES, CERT_STAGE_LABEL, type CertStage } from "@/lib/certificate";
 import type { CertificateRow } from "@/lib/certificates";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -45,6 +46,7 @@ export function CertificatesOverview({ rows }: { rows: CertificateRow[] }) {
               <th>Client</th>
               <th>Days</th>
               <th>Last session</th>
+              <th>Reminders from</th>
               <th>Ready by</th>
               <th>Logo</th>
               <th>Attendees</th>
@@ -52,12 +54,13 @@ export function CertificatesOverview({ rows }: { rows: CertificateRow[] }) {
               <th>PDF emailed</th>
               <th>Last reminder</th>
               <th>PDF</th>
+              <th>Ask client</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={10} className="text-center text-muted">No upcoming B2B trainings.</td>
+                <td colSpan={12} className="text-center text-muted">No upcoming B2B trainings.</td>
               </tr>
             )}
             {rows.map((r) => (
@@ -70,6 +73,7 @@ export function CertificatesOverview({ rows }: { rows: CertificateRow[] }) {
                 </td>
                 <td className="tabular-nums">{r.days}</td>
                 <td className="whitespace-nowrap">{short(r.lastDate)}</td>
+                <td className="whitespace-nowrap">{short(r.remindFrom)}</td>
                 <td className="whitespace-nowrap">{short(r.readyBy)}</td>
                 <td>{r.hasLogo ? <span className="text-good">✓</span> : <span className="text-bad">✗</span>}</td>
                 <td className="whitespace-nowrap">
@@ -102,6 +106,18 @@ export function CertificatesOverview({ rows }: { rows: CertificateRow[] }) {
                     </div>
                   ) : (
                     <span className="text-muted">—</span>
+                  )}
+                </td>
+                <td>
+                  {r.requestedAt && (
+                    <p className="mb-1 text-xs whitespace-nowrap text-muted" title={r.requestedTo ?? undefined}>
+                      Asked {fmtDate(r.requestedAt.slice(0, 10), { day: "numeric", month: "short" })}
+                    </p>
+                  )}
+                  {(!r.hasLogo || !r.names) && r.stage !== "emailed" ? (
+                    <AskClient bookingId={r.bookingId} client={r.client} program={r.program} contactName={r.contactName} contactEmail={r.contactEmail} needNames={!r.names} needLogo={!r.hasLogo} requested={r.requestedAt} />
+                  ) : (
+                    !r.requestedAt && <span className="text-muted">—</span>
                   )}
                 </td>
               </tr>

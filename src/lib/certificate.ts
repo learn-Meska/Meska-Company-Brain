@@ -10,7 +10,7 @@ export const MAX_NAME = 80;
 // Ready this many days before the last training day; the check starts LEAD_DAYS before it, so whatever
 // is missing is reported in time to fix it.
 export const READY_DAYS = 3;
-export const LEAD_DAYS = 5;
+export const LEAD_DAYS = 6;
 
 // Which training a day belongs to: its deal, else its batch, else the day itself.
 export const trainingKey = (b: { id: string; deal_id: string | null; batch_id: string | null }) => b.deal_id ?? b.batch_id ?? b.id;
@@ -410,3 +410,80 @@ export function newNames(current: string[], sent: string[] | null, prevSent: str
 
 // The names a new email adds to the previous one (nothing if there was no previous email).
 export const addedSince = (current: string[], sent: string[] | null) => (sent ? without(current, sent) : []);
+
+// ---------- Asking the client for the attendee list and logo ----------
+
+export const CLIENT_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const h = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+export type ClientRequest = {
+  contactName: string;
+  client: string;
+  program: string;
+  days: number;
+  lastDay: string; // already formatted, e.g. "Thursday, 17 December"
+  deadline: string | null; // formatted; null when there's no time left: "as soon as you can"
+  askNames: boolean;
+  askLogo: boolean;
+};
+
+export const MAX_SUBJECT = 200;
+export const MAX_BODY = 6000;
+
+// The email to the client's point of contact as editable text: thanks, why we need it, exactly what to send,
+// and by when. **bold**, numbered lines (1. ...) and dashed lines (- ...) are kept when it's sent.
+export function clientRequestDraft(r: ClientRequest) {
+  const first = r.contactName.trim().split(/\s+/)[0] || "there";
+  const wanted = [r.askNames && "the final list of attendees", r.askLogo && "your logo"].filter(Boolean).join(" and ");
+  const subject = `${r.client}: ${r.askNames && r.askLogo ? "attendee list and logo" : r.askNames ? "attendee list" : "logo"} for your certificates of completion`;
+  const items = [
+    r.askNames && "**The final list of attendees**: each person's full name exactly as it should be printed on their certificate. An Excel sheet or a simple list in your reply is perfect.",
+    r.askLogo && "**Your company logo, in two versions**: the **white logo** and the **regular (coloured) logo**, ideally as PNG with a transparent background, or as a vector file (SVG, PDF or AI).",
+  ].filter(Boolean) as string[];
+  const by = r.deadline ? `by **${r.deadline}**` : "as soon as you can";
+  const body = [
+    `Dear ${first},`,
+    `Thank you for trusting Meska AI with your team's training. It has been a pleasure working with ${r.client} on **${r.program}**.`,
+    `As the training wraps up on **${r.lastDay}**, we are preparing a certificate of completion for every attendee, recognising their ${r.days} day${r.days === 1 ? "" : "s"} of training. To issue them and make sure they are customised for ${r.client}, we need ${wanted}:`,
+    items.map((t, i) => `${i + 1}. ${t}`).join("\n"),
+    `Could you please reply to this email with ${items.length > 1 ? "them" : "it"} ${by}? That gives us time to prepare and print the certificates before the last session.`,
+    "If you have any questions, just reply here and we'll be happy to help.",
+    "Best regards,\n**The Meska AI Team**",
+  ].join("\n\n");
+  return { subject, body };
+}
+
+const inline = (s: string) => h(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+
+// The branded email around the text: blank lines split paragraphs; "1." and "-" lines become lists.
+export function clientEmailHtml(body: string) {
+  const blocks = body
+    .replace(/\r/g, "")
+    .trim()
+    .split(/\n\s*\n/)
+    .map((b) => {
+      const lines = b.split("\n").map((l) => l.trim()).filter(Boolean);
+      if (lines.length && lines.every((l) => /^\d+[.)]\s/.test(l)))
+        return `<ol style="margin:0 0 16px;padding-left:20px">${lines.map((l) => `<li style="margin:0 0 10px">${inline(l.replace(/^\d+[.)]\s+/, ""))}</li>`).join("")}</ol>`;
+      if (lines.length && lines.every((l) => /^[-•]\s/.test(l)))
+        return `<ul style="margin:0 0 16px;padding-left:20px">${lines.map((l) => `<li style="margin:0 0 10px">${inline(l.replace(/^[-•]\s+/, ""))}</li>`).join("")}</ul>`;
+      return `<p style="margin:0 0 14px">${lines.map(inline).join("<br>")}</p>`;
+    })
+    .join("\n");
+  return `<!doctype html><html><body style="margin:0;background:#F5F7FC;font-family:Poppins,Segoe UI,Arial,sans-serif;color:#1F2937">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F5F7FC;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #E1E7F1">
+<tr><td style="background:linear-gradient(150deg,#0B1E3A,#14315E 45%,#1D4ED8);padding:22px 28px;color:#fff">
+<img src="cid:meska-logo" alt="Meska AI" width="140" style="display:block;height:auto;border:0;margin-bottom:12px">
+<div style="font-size:19px;font-weight:700">Your team's certificates of completion</div></td></tr>
+<tr><td style="padding:26px 28px;font-size:14.5px;line-height:1.65;color:#33415C">
+${blocks}
+</td></tr>
+<tr><td style="padding:16px 28px;background:#F5F7FC;font-size:11.5px;color:#97A3B8">© 2026 Meska AI</td></tr>
+</table></td></tr></table></body></html>`;
+}
+
+export function clientRequestEmail(r: ClientRequest) {
+  const { subject, body } = clientRequestDraft(r);
+  return { subject, html: clientEmailHtml(body) };
+}
