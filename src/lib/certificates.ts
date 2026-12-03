@@ -14,7 +14,7 @@ import {
   fillLine,
   inWindow,
   cleanLogo,
-  clientRequestEmail,
+  clientRequestDraft,
   missingParts,
   readyBy,
   trainingKey,
@@ -289,6 +289,7 @@ export type CertificateRow = {
   days: number;
   lastDate: string;
   readyBy: string;
+  remindFrom: string; // reminders start, and the day to ask the client by
   hasLogo: boolean;
   names: number;
   namesFrom: "pasted" | "deal" | "none";
@@ -349,6 +350,7 @@ export async function certificatesOverview(today = todayISO()): Promise<Certific
         days: new Set(days.map((d) => d.date)).size,
         lastDate: last.date,
         readyBy: readyBy(last.date),
+        remindFrom: new Date(Date.parse(last.date) - LEAD_DAYS * 86_400_000).toISOString().slice(0, 10),
         hasLogo,
         names,
         namesFrom: own.length ? ("pasted" as const) : fromDeal.length ? ("deal" as const) : ("none" as const),
@@ -367,13 +369,13 @@ export async function certificatesOverview(today = todayISO()): Promise<Certific
 
 // ---------- Asking the client ----------
 
-// The email asking the client's point of contact for what's missing, as it will be sent.
+// The email asking the client's point of contact for what's missing, as editable text.
 export async function clientRequestFor(t: TrainingCertificates, contactName: string, ask: { names: boolean; logo: boolean }, today = todayISO()) {
   const { data } = t.dealId ? await db().from("deals").select("company_name").eq("id", t.dealId).maybeSingle() : { data: null };
   const client = (data as { company_name: string | null } | null)?.company_name || t.program;
   // a day before the certificates must be ready, so there's time to print them
   const due = new Date(Date.parse(readyBy(t.lastDate!)) - 86_400_000).toISOString().slice(0, 10);
-  return clientRequestEmail({
+  return clientRequestDraft({
     contactName,
     client,
     program: t.program,

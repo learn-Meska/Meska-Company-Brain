@@ -46,6 +46,7 @@ export function CertificatesOverview({ rows }: { rows: CertificateRow[] }) {
               <th>Client</th>
               <th>Days</th>
               <th>Last session</th>
+              <th>Reminders from</th>
               <th>Ready by</th>
               <th>Logo</th>
               <th>Attendees</th>
@@ -59,7 +60,7 @@ export function CertificatesOverview({ rows }: { rows: CertificateRow[] }) {
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={11} className="text-center text-muted">No upcoming B2B trainings.</td>
+                <td colSpan={12} className="text-center text-muted">No upcoming B2B trainings.</td>
               </tr>
             )}
             {rows.map((r) => (
@@ -72,6 +73,7 @@ export function CertificatesOverview({ rows }: { rows: CertificateRow[] }) {
                 </td>
                 <td className="tabular-nums">{r.days}</td>
                 <td className="whitespace-nowrap">{short(r.lastDate)}</td>
+                <td className="whitespace-nowrap">{short(r.remindFrom)}</td>
                 <td className="whitespace-nowrap">{short(r.readyBy)}</td>
                 <td>{r.hasLogo ? <span className="text-good">✓</span> : <span className="text-bad">✗</span>}</td>
                 <td className="whitespace-nowrap">

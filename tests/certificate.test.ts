@@ -82,11 +82,11 @@ describe("timing", () => {
     expect(trainingKey({ id: "b", deal_id: null, batch_id: "x" })).toBe("x");
     expect(trainingKey({ id: "b", deal_id: null, batch_id: null })).toBe("b");
   });
-  it("must be ready 3 days before the last day, checked from 5 days before until the last day", () => {
+  it("must be ready 3 days before the last day, checked from 6 days before until the last day", () => {
     expect(readyBy("2026-12-17")).toBe("2026-12-14");
     expect(daysUntil("2026-12-12", "2026-12-17")).toBe(5);
-    expect(inWindow("2026-12-11", "2026-12-17")).toBe(false);
-    expect(inWindow("2026-12-12", "2026-12-17")).toBe(true);
+    expect(inWindow("2026-12-10", "2026-12-17")).toBe(false);
+    expect(inWindow("2026-12-11", "2026-12-17")).toBe(true);
     expect(inWindow("2026-12-17", "2026-12-17")).toBe(true);
     expect(inWindow("2026-12-18", "2026-12-17")).toBe(false);
   });
