@@ -180,6 +180,9 @@ export function whitenLogo(d: Uint8Array | Buffer, w: number, h: number) {
 
 // ---------- The certificates dashboard: one row per training ----------
 
+// The dashboard lists trainings whose last day is today or later, and not before this date.
+export const CERT_DASHBOARD_FROM = "2026-12-06";
+
 export type CertStage = "missing" | "late" | "ready" | "emailed" | "not_sent";
 export const CERT_STAGES: CertStage[] = ["late", "missing", "ready", "emailed", "not_sent"];
 export const CERT_STAGE_LABEL: Record<CertStage, string> = {
@@ -198,3 +201,23 @@ export function certStage(s: { today: string; lastDate: string; names: number; h
   if (complete) return "ready";
   return s.today > readyBy(s.lastDate) ? "late" : "missing";
 }
+
+// ---------- Names added after the certificates were emailed ----------
+
+const nameKey = (n: string) => n.trim().toLowerCase();
+const without = (names: string[], drop: string[]) => {
+  const gone = new Set(drop.map(nameKey));
+  return names.filter((n) => !gone.has(nameKey(n)));
+};
+
+// The names that can be printed on their own: those added since the latest email, or, when nothing was
+// added since, those the latest email added to the one before it. Nothing before the first email.
+export function newNames(current: string[], sent: string[] | null, prevSent: string[] | null): string[] {
+  if (!sent) return [];
+  const pending = without(current, sent);
+  if (pending.length) return pending;
+  return prevSent ? without(current, prevSent) : [];
+}
+
+// The names a new email adds to the previous one (nothing if there was no previous email).
+export const addedSince = (current: string[], sent: string[] | null) => (sent ? without(current, sent) : []);

@@ -59,8 +59,13 @@ export async function CertificatesCard({ booking }: { booking: { id: string; dea
       {t.names.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
           <a className="btn" href={`/bookings/${booking.id}/certificates`}>
-            Download certificates (PDF)
+            Download all ({t.names.length})
           </a>
+          {t.newNames.length > 0 && (
+            <a className="btn-ghost" href={`/bookings/${booking.id}/certificates?only=new`} title={t.newNames.join(", ")}>
+              New names only ({t.newNames.length})
+            </a>
+          )}
           {!t.logo && <span className="text-xs text-muted">Without the client&apos;s logo until it&apos;s uploaded.</span>}
         </div>
       )}

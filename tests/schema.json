@@ -197,6 +197,8 @@
     "ready_signature",
     "missing_sent_on",
     "updated_by",
-    "updated_at"
+    "updated_at",
+    "sent_names",
+    "prev_sent_names"
   ]
 }

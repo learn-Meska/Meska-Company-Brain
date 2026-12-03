@@ -5,7 +5,10 @@ import { renderCertificates } from "./certificate-pdf";
 import {
   DEFAULT_CERTIFICATES,
   LEAD_DAYS,
+  CERT_DASHBOARD_FROM,
+  addedSince,
   certStage,
+  newNames,
   cleanNames,
   daysUntil,
   fillLine,
@@ -40,8 +43,10 @@ type Row = {
   ready_sent_at: string | null;
   ready_signature: string | null;
   missing_sent_on: string | null;
+  sent_names: string[] | null;
+  prev_sent_names: string[] | null;
 };
-const ROW = "training_key, logo_path, logo_name, names, line1, line2, ready_sent_at, ready_signature, missing_sent_on";
+const ROW = "training_key, logo_path, logo_name, names, line1, line2, ready_sent_at, ready_signature, missing_sent_on, sent_names, prev_sent_names";
 const DAY = "id, deal_id, batch_id, program_name, date, day_number, status";
 
 export async function certificateSettings(): Promise<CertificateSettings> {
@@ -69,6 +74,7 @@ export type TrainingCertificates = {
   names: string[];
   namesFromDeal: boolean; // the names shown come from the deal's participant list
   hasOwnNames: boolean; // names were pasted on the Certificates box
+  newNames: string[]; // added after the certificates were emailed, printable on their own
   logo: { path: string; name: string } | null;
   ownLine1: string | null;
   ownLine2: string | null;
@@ -108,6 +114,7 @@ export async function trainingCertificates(day: Pick<Day, "id" | "deal_id" | "ba
     names,
     namesFromDeal,
     hasOwnNames: own.length > 0,
+    newNames: newNames(names, r?.sent_names ?? null, r?.prev_sent_names ?? null),
     logo: r?.logo_path ? { path: r.logo_path, name: r.logo_name ?? "logo" } : null,
     ownLine1: r?.line1 ?? null,
     ownLine2: r?.line2 ?? null,
@@ -133,12 +140,13 @@ export async function logoImage(path: string) {
   return prepareLogo(Buffer.from(await data.arrayBuffer()));
 }
 
-export async function certificatesPdf(t: TrainingCertificates) {
+export async function certificatesPdf(t: TrainingCertificates, names = t.names) {
   const logo = t.logo ? await logoImage(t.logo.path) : null;
-  return renderCertificates({ names: t.names, line1: t.line1, line2: t.line2, logo: logo && { data: logo.data, format: logo.format } });
+  return renderCertificates({ names, line1: t.line1, line2: t.line2, logo: logo && { data: logo.data, format: logo.format } });
 }
 
-export const pdfName = (t: Pick<TrainingCertificates, "program">) => `Certificates - ${t.program.replace(/[^\w\- ]+/g, "_").trim() || "training"}.pdf`;
+export const pdfName = (t: Pick<TrainingCertificates, "program">, onlyNew = false) =>
+  `Certificates - ${t.program.replace(/[^\w\- ]+/g, "_").trim() || "training"}${onlyNew ? " - new names" : ""}.pdf`;
 
 const signature = (t: TrainingCertificates) => createHash("sha256").update(JSON.stringify([t.names, t.logo?.path, t.line1, t.line2])).digest("hex");
 
@@ -158,13 +166,16 @@ export async function sendIfReady(t: TrainingCertificates, today = todayISO()) {
   // Claim it first so an overlapping run can't send it twice.
   const { data: claimed } = await db()
     .from("training_certificates")
-    .update({ ready_signature: sig, ready_sent_at: new Date().toISOString() })
+    .update({ ready_signature: sig, ready_sent_at: new Date().toISOString(), sent_names: t.names, prev_sent_names: t.row?.sent_names ?? null })
     .eq("training_key", t.key)
     .filter("ready_signature", t.row?.ready_signature ? "eq" : "is", t.row?.ready_signature ?? null)
     .select("training_key");
   if (!claimed?.length) return false;
   const pdf = await certificatesPdf(t);
   const n = t.names.length;
+  // Names added since the last email also come as their own file, to print just those.
+  const added = update ? addedSince(t.names, t.row?.sent_names ?? null) : [];
+  const addedPdf = added.length ? await certificatesPdf(t, added) : null;
   await notify(await recipients(t), {
     title: `Certificates ${update ? "updated" : "ready"}: ${t.program}`,
     body: `${n} certificate${n === 1 ? "" : "s"}, last day ${fmtDate(t.lastDate, { day: "numeric", month: "short" })}.`,
@@ -172,16 +183,22 @@ export async function sendIfReady(t: TrainingCertificates, today = todayISO()) {
     email: {
       subject: `Certificates ${update ? "updated" : "ready"}: ${t.program} — ${n} attendee${n === 1 ? "" : "s"}, last day ${fmtDate(t.lastDate, { weekday: "short", day: "numeric", month: "short" })}`,
       heading: update ? "The certificates were updated" : "The certificates are ready",
-      intro: `${update ? "Something on the certificates changed since they were sent, so here is the new file" : "The certificates of completion are attached"}, one page per attendee, ready to print and hand to the trainer.`,
+      intro: added.length
+        ? `${added.length} name${added.length === 1 ? " was" : "s were"} added since the certificates were sent. Two files are attached: all ${n} certificates, and the ${added.length} new one${added.length === 1 ? "" : "s"} only, so you can print just those.`
+        : `${update ? "Something on the certificates changed since they were sent, so here is the new file" : "The certificates of completion are attached"}, one page per attendee, ready to print and hand to the trainer.`,
       rows: [
         ["Training", esc(t.program)],
         ["Attendees", String(n)],
+        ...(added.length ? ([["New names", added.map(esc).join("<br>")]] as [string, string][]) : []),
         ["Wording", `${esc(t.line1)}<br>${esc(t.line2)}`],
         ["Last day", esc(fmtDate(t.lastDate, { weekday: "long", day: "numeric", month: "long" }))],
       ],
       next: ["Check the names, then print the file and give it to the trainer before the last day."],
       button: "Open the training",
-      attachments: [{ filename: pdfName(t), content: pdf, contentType: "application/pdf" }],
+      attachments: [
+        { filename: pdfName(t), content: pdf, contentType: "application/pdf" },
+        ...(addedPdf ? [{ filename: pdfName(t, true), content: addedPdf, contentType: "application/pdf" }] : []),
+      ],
     },
   });
   return true;
@@ -241,7 +258,7 @@ export async function runCertificates(today = todayISO()) {
     // a row to claim against
     if (!t.row) {
       await db().from("training_certificates").upsert({ training_key: t.key }, { onConflict: "training_key", ignoreDuplicates: true });
-      t.row = { training_key: t.key, logo_path: null, logo_name: null, names: null, line1: null, line2: null, ready_sent_at: null, ready_signature: null, missing_sent_on: null };
+      t.row = { training_key: t.key, logo_path: null, logo_name: null, names: null, line1: null, line2: null, ready_sent_at: null, ready_signature: null, missing_sent_on: null, sent_names: null, prev_sent_names: null };
     }
     if (await sendIfReady(t, today)) out.ready++;
     else if (daysUntil(today, t.lastDate) <= LEAD_DAYS && (await sendMissing(t, today))) out.missing++;
@@ -263,15 +280,18 @@ export type CertificateRow = {
   hasLogo: boolean;
   names: number;
   namesFrom: "pasted" | "deal" | "none";
+  newNames: number;
   stage: CertStage;
   emailedAt: string | null;
   lastReminder: string | null;
 };
 
-// Every training whose last day is from `pastDays` ago onwards, one row each, nearest last day first.
-export async function certificatesOverview(today = todayISO(), pastDays = 30): Promise<CertificateRow[]> {
-  const from = new Date(Date.parse(today) - (pastDays + 120) * 86_400_000).toISOString().slice(0, 10);
-  const since = new Date(Date.parse(today) - pastDays * 86_400_000).toISOString().slice(0, 10);
+// Every training that hasn't ended (last day today or later, and from CERT_DASHBOARD_FROM), one row each,
+// nearest last day first.
+export async function certificatesOverview(today = todayISO()): Promise<CertificateRow[]> {
+  const since = today > CERT_DASHBOARD_FROM ? today : CERT_DASHBOARD_FROM;
+  // early enough to catch the first day of a long training
+  const from = new Date(Date.parse(today) - 150 * 86_400_000).toISOString().slice(0, 10);
   const { data } = await fetchAll<Day>((a, b) => db().from("bookings").select(DAY).gte("date", from).not("status", "in", `(${DEAD.join(",")})`).order("id").range(a, b));
   const groups = new Map<string, Day[]>();
   for (const d of data) {
@@ -287,21 +307,22 @@ export async function certificatesOverview(today = todayISO(), pastDays = 30): P
   const [rows, deals, people] = await Promise.all([
     keys.length ? fetchAll<Row>((a, b) => db().from("training_certificates").select(ROW).in("training_key", keys).order("training_key").range(a, b)) : Promise.resolve({ data: [] as Row[] }),
     dealIds.length ? db().from("deals").select("id, company_name").in("id", dealIds) : Promise.resolve({ data: [] }),
-    dealIds.length ? fetchAll<{ deal_id: string }>((a, b) => db().from("deal_participants").select("deal_id").in("deal_id", dealIds).order("id").range(a, b)) : Promise.resolve({ data: [] as { deal_id: string }[] }),
+    dealIds.length ? fetchAll<{ deal_id: string; name: string }>((a, b) => db().from("deal_participants").select("deal_id, name").in("deal_id", dealIds).order("position").order("id").range(a, b)) : Promise.resolve({ data: [] as { deal_id: string; name: string }[] }),
   ]);
   const rowOf = new Map(rows.data.map((r) => [r.training_key, r]));
   const company = new Map(((deals.data ?? []) as { id: string; company_name: string | null }[]).map((d) => [d.id, d.company_name]));
-  const dealCount = new Map<string, number>();
-  for (const p of people.data) dealCount.set(p.deal_id, (dealCount.get(p.deal_id) ?? 0) + 1);
+  const dealNames = new Map<string, string[]>();
+  for (const p of people.data) dealNames.set(p.deal_id, [...(dealNames.get(p.deal_id) ?? []), p.name]);
 
   return live
     .map(({ key, days }) => {
       const first = days[0];
       const last = days[days.length - 1];
       const r = rowOf.get(key) ?? null;
-      const own = cleanNames(r?.names ?? []).length;
-      const fromDeal = first.deal_id ? (dealCount.get(first.deal_id) ?? 0) : 0;
-      const names = own || fromDeal;
+      const own = cleanNames(r?.names ?? []);
+      const fromDeal = first.deal_id ? cleanNames(dealNames.get(first.deal_id) ?? []) : [];
+      const list = own.length ? own : fromDeal;
+      const names = list.length;
       const hasLogo = !!r?.logo_path;
       return {
         key,
@@ -313,7 +334,8 @@ export async function certificatesOverview(today = todayISO(), pastDays = 30): P
         readyBy: readyBy(last.date),
         hasLogo,
         names,
-        namesFrom: own ? ("pasted" as const) : fromDeal ? ("deal" as const) : ("none" as const),
+        namesFrom: own.length ? ("pasted" as const) : fromDeal.length ? ("deal" as const) : ("none" as const),
+        newNames: newNames(list, r?.sent_names ?? null, r?.prev_sent_names ?? null).length,
         stage: certStage({ today, lastDate: last.date, names, hasLogo, emailedAt: r?.ready_sent_at ?? null }),
         emailedAt: r?.ready_sent_at ?? null,
         lastReminder: r?.missing_sent_on ?? null,
