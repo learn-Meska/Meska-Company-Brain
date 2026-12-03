@@ -14,6 +14,7 @@ import {
   fillLine,
   inWindow,
   cleanLogo,
+  clientRequestEmail,
   missingParts,
   readyBy,
   trainingKey,
@@ -31,7 +32,17 @@ import { db, fetchAll } from "./supabase";
 export const BUCKET = "certificates";
 const DEAD = ["cancelled", "rejected"];
 
-type Day = { id: string; deal_id: string | null; batch_id: string | null; program_name: string; date: string; day_number: number; status: string };
+type Day = {
+  id: string;
+  deal_id: string | null;
+  batch_id: string | null;
+  program_name: string;
+  date: string;
+  day_number: number;
+  status: string;
+  contact_name: string | null;
+  contact_email: string | null;
+};
 type Row = {
   training_key: string;
   logo_path: string | null;
@@ -44,9 +55,11 @@ type Row = {
   missing_sent_on: string | null;
   sent_names: string[] | null;
   prev_sent_names: string[] | null;
+  client_request_sent_at: string | null;
+  client_request_to: string | null;
 };
-const ROW = "training_key, logo_path, logo_name, names, line1, line2, ready_sent_at, ready_signature, missing_sent_on, sent_names, prev_sent_names";
-const DAY = "id, deal_id, batch_id, program_name, date, day_number, status";
+const ROW = "training_key, logo_path, logo_name, names, line1, line2, ready_sent_at, ready_signature, missing_sent_on, sent_names, prev_sent_names, client_request_sent_at, client_request_to";
+const DAY = "id, deal_id, batch_id, program_name, date, day_number, status, contact_name, contact_email";
 
 export async function certificateSettings(): Promise<CertificateSettings> {
   return { ...DEFAULT_CERTIFICATES, ...(await getSetting<Partial<CertificateSettings>>("certificates", {})) };
@@ -257,7 +270,7 @@ export async function runCertificates(today = todayISO()) {
     // a row to claim against
     if (!t.row) {
       await db().from("training_certificates").upsert({ training_key: t.key }, { onConflict: "training_key", ignoreDuplicates: true });
-      t.row = { training_key: t.key, logo_path: null, logo_name: null, names: null, line1: null, line2: null, ready_sent_at: null, ready_signature: null, missing_sent_on: null, sent_names: null, prev_sent_names: null };
+      t.row = { training_key: t.key, logo_path: null, logo_name: null, names: null, line1: null, line2: null, ready_sent_at: null, ready_signature: null, missing_sent_on: null, sent_names: null, prev_sent_names: null, client_request_sent_at: null, client_request_to: null };
     }
     if (await sendIfReady(t, today)) out.ready++;
     else if (daysUntil(today, t.lastDate) <= LEAD_DAYS && (await sendMissing(t, today))) out.missing++;
@@ -283,6 +296,11 @@ export type CertificateRow = {
   stage: CertStage;
   emailedAt: string | null;
   lastReminder: string | null;
+  // the client's point of contact (from the training's days) and when they were last asked for the list/logo
+  contactName: string;
+  contactEmail: string;
+  requestedAt: string | null;
+  requestedTo: string | null;
 };
 
 // Every training that hasn't ended (last day today or later, and from CERT_DASHBOARD_FROM), one row each,
@@ -338,7 +356,32 @@ export async function certificatesOverview(today = todayISO()): Promise<Certific
         stage: certStage({ today, lastDate: last.date, names, hasLogo, emailedAt: r?.ready_sent_at ?? null }),
         emailedAt: r?.ready_sent_at ?? null,
         lastReminder: r?.missing_sent_on ?? null,
+        contactName: days.find((d) => d.contact_name)?.contact_name ?? "",
+        contactEmail: days.find((d) => d.contact_email)?.contact_email ?? "",
+        requestedAt: r?.client_request_sent_at ?? null,
+        requestedTo: r?.client_request_to ?? null,
       };
     })
     .sort((a, b) => a.lastDate.localeCompare(b.lastDate));
+}
+
+// ---------- Asking the client ----------
+
+// The email asking the client's point of contact for what's missing, as it will be sent.
+export async function clientRequestFor(t: TrainingCertificates, contactName: string, ask: { names: boolean; logo: boolean }, sender: { name: string; email: string }, today = todayISO()) {
+  const { data } = t.dealId ? await db().from("deals").select("company_name").eq("id", t.dealId).maybeSingle() : { data: null };
+  const client = (data as { company_name: string | null } | null)?.company_name || t.program;
+  // a day before the certificates must be ready, so there's time to print them
+  const due = new Date(Date.parse(readyBy(t.lastDate!)) - 86_400_000).toISOString().slice(0, 10);
+  return clientRequestEmail({
+    contactName,
+    client,
+    program: t.program,
+    days: t.days,
+    lastDay: fmtDate(t.lastDate!, { weekday: "long", day: "numeric", month: "long" }),
+    deadline: due >= today ? fmtDate(due, { weekday: "long", day: "numeric", month: "long" }) : null,
+    askNames: ask.names,
+    askLogo: ask.logo,
+    sender,
+  });
 }

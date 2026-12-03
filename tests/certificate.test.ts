@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  clientRequestEmail,
   LOGO_AREA,
   LOGO_MAX_H,
   LOGO_MAX_W,
@@ -208,5 +209,35 @@ describe("newNames", () => {
   it("addedSince", () => {
     expect(addedSince(["A B", "C D"], ["A B"])).toEqual(["C D"]);
     expect(addedSince(["A B"], null)).toEqual([]);
+  });
+});
+
+describe("clientRequestEmail", () => {
+  const base = {
+    contactName: "Mariam Hassan",
+    client: "Schutz <School>",
+    program: "AI for Educators",
+    days: 2,
+    lastDay: "Sunday, 6 December",
+    deadline: "Wednesday, 2 December",
+    askNames: true,
+    askLogo: true,
+    sender: { name: "Amr Khattab", email: "amr@example.com" },
+  };
+  it("thanks them, asks for both, with the white and regular logo, and a date", () => {
+    const { subject, html } = clientRequestEmail(base);
+    expect(subject).toBe("Schutz <School>: attendee list and logo for your certificates of completion");
+    expect(html).toContain("Dear Mariam,");
+    expect(html).toContain("Thank you for trusting Meska AI");
+    expect(html).toContain("Schutz &lt;School&gt;");
+    expect(html).toContain("<b>white logo</b>");
+    expect(html).toContain("<b>regular (coloured) logo</b>");
+    expect(html).toContain("by <b>Wednesday, 2 December</b>");
+  });
+  it("asks only for what's missing", () => {
+    const { subject, html } = clientRequestEmail({ ...base, askNames: false, deadline: null });
+    expect(subject).toContain(": logo for");
+    expect(html).not.toContain("final list of attendees</b>");
+    expect(html).toContain("as soon as you can");
   });
 });

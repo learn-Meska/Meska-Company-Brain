@@ -410,3 +410,54 @@ export function newNames(current: string[], sent: string[] | null, prevSent: str
 
 // The names a new email adds to the previous one (nothing if there was no previous email).
 export const addedSince = (current: string[], sent: string[] | null) => (sent ? without(current, sent) : []);
+
+// ---------- Asking the client for the attendee list and logo ----------
+
+export const CLIENT_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const h = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+export type ClientRequest = {
+  contactName: string;
+  client: string;
+  program: string;
+  days: number;
+  lastDay: string; // already formatted, e.g. "Thursday, 17 December"
+  deadline: string | null; // formatted; null when there's no time left: "as soon as you can"
+  askNames: boolean;
+  askLogo: boolean;
+  sender: { name: string; email: string };
+};
+
+// The email to the client's point of contact: thanks, why we need it, exactly what to send, and by when.
+export function clientRequestEmail(r: ClientRequest) {
+  const first = r.contactName.trim().split(/\s+/)[0] || "there";
+  const wanted = [r.askNames && "the final list of attendees", r.askLogo && "your logo"].filter(Boolean).join(" and ");
+  const subject = `${r.client}: ${r.askNames && r.askLogo ? "attendee list and logo" : r.askNames ? "attendee list" : "logo"} for your certificates of completion`;
+  const items = [
+    r.askNames &&
+      `<li style="margin:0 0 12px"><b>The final list of attendees</b><br>Each person's full name exactly as it should be printed on their certificate. An Excel sheet or a simple list in your reply is perfect.</li>`,
+    r.askLogo &&
+      `<li style="margin:0 0 12px"><b>Your company logo, in two versions</b><br>The <b>white logo</b> and the <b>regular (coloured) logo</b>, ideally as PNG with a transparent background, or as a vector file (SVG, PDF or AI).</li>`,
+  ]
+    .filter(Boolean)
+    .join("");
+  const by = r.deadline ? `by <b>${h(r.deadline)}</b>` : "as soon as you can";
+  const html = `<!doctype html><html><body style="margin:0;background:#F5F7FC;font-family:Poppins,Segoe UI,Arial,sans-serif;color:#1F2937">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F5F7FC;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #E1E7F1">
+<tr><td style="background:linear-gradient(150deg,#0B1E3A,#14315E 45%,#1D4ED8);padding:22px 28px;color:#fff">
+<img src="cid:meska-logo" alt="Meska AI" width="140" style="display:block;height:auto;border:0;margin-bottom:12px">
+<div style="font-size:19px;font-weight:700">Your team's certificates of completion</div></td></tr>
+<tr><td style="padding:26px 28px;font-size:14.5px;line-height:1.65;color:#33415C">
+<p style="margin:0 0 14px">Dear ${h(first)},</p>
+<p style="margin:0 0 14px">Thank you for trusting Meska AI with your team's training. It has been a pleasure working with ${h(r.client)} on <b>${h(r.program)}</b>.</p>
+<p style="margin:0 0 14px">As the training wraps up on <b>${h(r.lastDay)}</b>, we are preparing a certificate of completion for every attendee, recognising their ${r.days} day${r.days === 1 ? "" : "s"} of training. To issue them and make sure they are customised for ${h(r.client)}, we need ${wanted}:</p>
+<ol style="margin:0 0 16px;padding-left:20px">${items}</ol>
+<p style="margin:0 0 14px">Could you please reply to this email with ${r.askNames && r.askLogo ? "them" : "it"} ${by}? That gives us time to prepare and print the certificates before the last session.</p>
+<p style="margin:0 0 20px">If you have any questions, just reply here and we'll be happy to help.</p>
+<p style="margin:0">Best regards,<br><b>${h(r.sender.name)}</b><br>Meska AI<br><a href="mailto:${h(r.sender.email)}" style="color:#1D4ED8">${h(r.sender.email)}</a></p>
+</td></tr>
+<tr><td style="padding:16px 28px;background:#F5F7FC;font-size:11.5px;color:#97A3B8">© 2026 Meska AI</td></tr>
+</table></td></tr></table></body></html>`;
+  return { subject, html };
+}

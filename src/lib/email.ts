@@ -29,7 +29,10 @@ export type Attachment = { filename: string; content: string | Buffer; contentTy
 
 // Every email is recorded in email_outbox; without Gmail credentials it stays "queued" so nothing is lost.
 // Resolves to false only when Gmail rejected it (a queued message is not a failure).
-export async function sendEmail(to: string, subject: string, html: string, extra: Attachment[] = []): Promise<boolean> {
+// cc and replyTo: for emails to people outside Meska (a client), so a colleague is copied and sees the replies.
+export type MailOptions = { cc?: string; replyTo?: string };
+
+export async function sendEmail(to: string, subject: string, html: string, extra: Attachment[] = [], opts: MailOptions = {}): Promise<boolean> {
   const { data } = await db().from("email_outbox").insert({ to_email: to, subject, html }).select("id").single();
   const id = (data as { id: string } | null)?.id;
   const t = mailer();
@@ -38,7 +41,7 @@ export async function sendEmail(to: string, subject: string, html: string, extra
     return true;
   }
   try {
-    await deliver(t, to, subject, html, extra);
+    await deliver(t, to, subject, html, extra, opts);
     if (id) await db().from("email_outbox").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", id);
     return true;
   } catch (e) {
@@ -49,10 +52,12 @@ export async function sendEmail(to: string, subject: string, html: string, extra
   }
 }
 
-function deliver(t: NonNullable<ReturnType<typeof mailer>>, to: string, subject: string, html: string, extra: Attachment[] = []) {
+function deliver(t: NonNullable<ReturnType<typeof mailer>>, to: string, subject: string, html: string, extra: Attachment[] = [], opts: MailOptions = {}) {
   return t.sendMail({
     from: `"${process.env.MAIL_FROM_NAME ?? "Meska AI"}" <${process.env.GMAIL_USER}>`,
     to,
+    ...(opts.cc ? { cc: opts.cc } : {}),
+    ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
     subject,
     html,
     attachments: [
