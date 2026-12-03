@@ -62,7 +62,8 @@ export type TrainingCertificates = {
   days: number;
   lastDate: string | null;
   names: string[];
-  namesFromDeal: boolean;
+  namesFromDeal: boolean; // the names shown come from the deal's participant list
+  hasOwnNames: boolean; // names were pasted on the Certificates box
   logo: { path: string; name: string } | null;
   ownLine1: string | null;
   ownLine2: string | null;
@@ -86,8 +87,10 @@ export async function trainingCertificates(day: Pick<Day, "id" | "deal_id" | "ba
     day.deal_id ? db().from("deal_participants").select("name").eq("deal_id", day.deal_id).order("position").range(0, 999) : Promise.resolve({ data: null }),
   ]);
   const r = row as Row | null;
-  const namesFromDeal = !!day.deal_id;
-  const names = cleanNames(namesFromDeal ? ((participants ?? []) as { name: string }[]).map((p) => p.name) : (r?.names ?? []));
+  // Names pasted on the Certificates box win; otherwise a deal's participant list.
+  const own = cleanNames(r?.names ?? []);
+  const namesFromDeal = !own.length && !!day.deal_id;
+  const names = own.length ? own : cleanNames(((participants ?? []) as { name: string }[]).map((p) => p.name));
   const lastDate = live.length ? live[live.length - 1].date : null;
   const days = new Set(live.map((d) => d.date)).size;
   return {
@@ -99,6 +102,7 @@ export async function trainingCertificates(day: Pick<Day, "id" | "deal_id" | "ba
     lastDate,
     names,
     namesFromDeal,
+    hasOwnNames: own.length > 0,
     logo: r?.logo_path ? { path: r.logo_path, name: r.logo_name ?? "logo" } : null,
     ownLine1: r?.line1 ?? null,
     ownLine2: r?.line2 ?? null,
@@ -199,7 +203,7 @@ async function sendMissing(t: TrainingCertificates, today: string) {
         ["Attendees so far", String(t.names.length)],
       ],
       next: [
-        `Open the training and add ${esc(what)} in the Certificates box. ${t.namesFromDeal ? "The names come from the deal's participant list." : ""}`,
+        `Open the training and add ${esc(what)} in the Certificates box. You can paste the names straight into the box, one per line.`,
         "The certificates are emailed to you as soon as nothing is missing.",
       ],
       button: "Add what's missing",

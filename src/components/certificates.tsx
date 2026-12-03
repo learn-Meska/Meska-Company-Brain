@@ -38,19 +38,9 @@ export async function CertificatesCard({ booking }: { booking: { id: string; dea
         <CertificateLogo bookingId={booking.id} logo={t.logo ? { name: t.logo.name, url: logoUrl } : null} />
         <div className="space-y-2">
           <h3 className="text-sm font-semibold">Attendees ({t.names.length})</h3>
-          {t.namesFromDeal ? (
-            <p className="text-sm text-muted">
-              {t.names.length ? "From the deal's participant list." : "Upload the participant list on the deal card below."} To change the names, replace the list there.
-            </p>
-          ) : (
-            <CertificateNames bookingId={booking.id} names={t.names} />
-          )}
-          {t.names.length > 0 && (
-            <p className="text-xs text-muted">
-              {t.names.slice(0, 6).join(", ")}
-              {t.names.length > 6 ? ` and ${t.names.length - 6} more` : ""}
-            </p>
-          )}
+          {t.namesFromDeal && <p className="text-xs text-muted">From the deal&apos;s participant list. Edit them here to use your own list on the certificates (the deal keeps its list).</p>}
+          {t.dealId && t.hasOwnNames && <p className="text-xs text-muted">Your own list, used instead of the deal&apos;s participant list. Clear the box and save to go back to it.</p>}
+          <CertificateNames bookingId={booking.id} names={t.names} allowEmpty={!!t.dealId && t.hasOwnNames} />
           {unprintable.length > 0 && (
             <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn">
               {unprintable.length} name{unprintable.length === 1 ? " uses" : "s use"} letters the certificate font can&apos;t print (e.g. Arabic): {unprintable.slice(0, 3).join(", ")}. Write them in English letters.

@@ -91,7 +91,7 @@ export function CertificateLogo({ bookingId, logo }: { bookingId: string; logo: 
 }
 
 // Attendee names of a training without a deal: typed one per line, or read from a CSV (its "name" column).
-export function CertificateNames({ bookingId, names }: { bookingId: string; names: string[] }) {
+export function CertificateNames({ bookingId, names, allowEmpty = false }: { bookingId: string; names: string[]; allowEmpty?: boolean }) {
   const router = useRouter();
   const [text, setText] = useState(names.join("\n"));
   const [busy, setBusy] = useState(false);
@@ -103,7 +103,7 @@ export function CertificateNames({ bookingId, names }: { bookingId: string; name
     <div className="space-y-2">
       <textarea
         className="input min-h-32 w-full text-sm"
-        placeholder={"One name per line, as it should appear on the certificate"}
+        placeholder={"Paste the names here, one per line (e.g. copied from Excel). Capitals are fixed for you."}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
@@ -111,7 +111,7 @@ export function CertificateNames({ bookingId, names }: { bookingId: string; name
         <button
           type="button"
           className="btn"
-          disabled={busy || count > MAX_NAMES}
+          disabled={busy || count > MAX_NAMES || (!count && !allowEmpty)}
           onClick={async () => {
             setBusy(true);
             setM(null);
@@ -121,7 +121,7 @@ export function CertificateNames({ bookingId, names }: { bookingId: string; name
             if (!r.error) router.refresh();
           }}
         >
-          {busy ? "Saving…" : `Save ${count} name${count === 1 ? "" : "s"}`}
+          {busy ? "Saving…" : !count && allowEmpty ? "Use the participant list" : `Save ${count} name${count === 1 ? "" : "s"}`}
         </button>
         <label className="cursor-pointer text-xs font-medium text-ds-primary hover:underline">
           Fill from a CSV file

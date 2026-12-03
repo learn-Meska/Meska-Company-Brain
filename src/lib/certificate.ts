@@ -29,12 +29,24 @@ export function lineError(s: string) {
   return unknown ? `${unknown[0]} isn't a placeholder. Use {days} and {date}.` : null;
 }
 
-// Names as typed: trimmed, single spaces, blanks and repeats dropped.
+// Each part of a name starts with a capital: "amr khattab" and "AMR KHATTAB" both read "Amr Khattab",
+// "el-sayed" reads "El-Sayed". A part already written in mixed case ("McDonald") keeps its own spelling.
+export function capitalizeName(name: string) {
+  return name.replace(/\p{L}[\p{L}\p{M}’']*/gu, (w) => {
+    const letters = w.replace(/[’']/g, "");
+    const mixed = letters !== letters.toLowerCase() && letters !== letters.toUpperCase();
+    const rest = mixed ? w.slice(1) : w.slice(1).toLowerCase();
+    return w[0].toUpperCase() + rest;
+  });
+}
+
+// Names as typed or pasted (from Excel, only the first column; a leading "1." or "-" is dropped): trimmed,
+// single spaces, each part capitalized, blanks and repeats dropped.
 export function cleanNames(list: string[]) {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of list) {
-    const n = raw.replace(/\s+/g, " ").trim();
+    const n = capitalizeName(raw.split("\t")[0].replace(/^[\s\d.)\-•*]+(?=\p{L})/u, "").replace(/\s+/g, " ").trim());
     if (n && !seen.has(n.toLowerCase())) {
       seen.add(n.toLowerCase());
       out.push(n);
