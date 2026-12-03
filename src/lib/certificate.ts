@@ -102,6 +102,18 @@ export const daysUntil = (today: string, lastDate: string) => Math.round((Date.p
 // The daily check: from LEAD_DAYS before the last day until the last day itself.
 export const inWindow = (today: string, lastDate: string | null) => !!lastDate && daysUntil(today, lastDate) >= 0 && daysUntil(today, lastDate) <= LEAD_DAYS;
 
+// Reminders after the certificates were emailed: print them 3 days before the last day, and hand them to the
+// trainer 2 days before (with "print" too if they still aren't printed). Null when nothing is due today.
+export const PRINT_DAYS = 3;
+export const DELIVER_DAYS = 2;
+export function handoffReminder(s: { today: string; lastDate: string; emailed: boolean; printed: boolean; delivered: boolean }): "print" | "deliver" | null {
+  if (!s.emailed || s.delivered) return null;
+  const left = daysUntil(s.today, s.lastDate);
+  if (left === PRINT_DAYS && !s.printed) return "print";
+  if (left === DELIVER_DAYS) return "deliver";
+  return null;
+}
+
 // The date by which the certificates must be ready.
 export const readyBy = (lastDate: string) => new Date(Date.parse(lastDate) - READY_DAYS * 86_400_000).toISOString().slice(0, 10);
 

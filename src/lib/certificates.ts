@@ -11,6 +11,8 @@ import {
   newNames,
   cleanNames,
   daysUntil,
+  handoffReminder,
+  PRINT_DAYS,
   fillLine,
   inWindow,
   cleanLogo,
@@ -57,8 +59,11 @@ type Row = {
   prev_sent_names: string[] | null;
   client_request_sent_at: string | null;
   client_request_to: string | null;
+  printed_at: string | null;
+  delivered_at: string | null;
+  handoff_reminded_on: string | null;
 };
-const ROW = "training_key, logo_path, logo_name, names, line1, line2, ready_sent_at, ready_signature, missing_sent_on, sent_names, prev_sent_names, client_request_sent_at, client_request_to";
+const ROW = "training_key, logo_path, logo_name, names, line1, line2, ready_sent_at, ready_signature, missing_sent_on, sent_names, prev_sent_names, client_request_sent_at, client_request_to, printed_at, delivered_at, handoff_reminded_on";
 const DAY = "id, deal_id, batch_id, program_name, date, day_number, status, contact_name, contact_email";
 
 export async function certificateSettings(): Promise<CertificateSettings> {
@@ -255,9 +260,50 @@ async function sendMissing(t: TrainingCertificates, today: string) {
   return true;
 }
 
+// "Print them" 3 days before the last day, "hand them to the trainer" 2 days before, until the boxes on the
+// certificates dashboard are ticked. Once a day at most.
+async function sendHandoff(t: TrainingCertificates, today: string) {
+  if (!t.lastDate || !t.row) return false;
+  const printed = !!t.row.printed_at;
+  const due = handoffReminder({ today, lastDate: t.lastDate, emailed: !!t.row.ready_sent_at, printed, delivered: !!t.row.delivered_at });
+  if (!due || t.row.handoff_reminded_on === today) return false;
+  const { data: claimed } = await db()
+    .from("training_certificates")
+    .update({ handoff_reminded_on: today })
+    .eq("training_key", t.key)
+    .filter("handoff_reminded_on", t.row.handoff_reminded_on ? "eq" : "is", t.row.handoff_reminded_on ?? null)
+    .select("training_key");
+  if (!claimed?.length) return false;
+  const n = t.names.length;
+  const lastDay = esc(fmtDate(t.lastDate, { weekday: "long", day: "numeric", month: "long" }));
+  const print = due === "print";
+  const todo = print ? "printed" : printed ? "handed to the trainer" : "printed and handed to the trainer";
+  await notify(await recipients(t), {
+    title: `Certificates to ${print ? "print" : "hand to the trainer"}: ${t.program}`,
+    body: `${n} certificate${n === 1 ? "" : "s"}, last day ${fmtDate(t.lastDate, { day: "numeric", month: "short" })}.`,
+    link: "/admin/certificates",
+    email: {
+      subject: `Reminder: certificates for ${t.program} need to be ${todo}`,
+      heading: print ? "Time to print the certificates" : "Time to hand the certificates to the trainer",
+      intro: print
+        ? `The last day of this training is in ${PRINT_DAYS} days. Please print the certificates, so they can go to the trainer tomorrow.`
+        : `The last day of this training is in 2 days. The certificates need to be ${todo} today, so the trainer can give them to the attendees.`,
+      rows: [
+        ["Training", esc(t.program)],
+        ["Certificates", String(n)],
+        ["Last day", lastDay],
+        ["Printed", printed ? "Yes" : "Not yet"],
+      ],
+      next: [`When it's done, tick <b>${print ? "Printed" : "Delivered to trainer"}</b> on the certificates dashboard.`],
+      button: "Open the certificates dashboard",
+    },
+  });
+  return true;
+}
+
 // Daily: every training whose last day is within LEAD_DAYS.
 export async function runCertificates(today = todayISO()) {
-  const out = { ready: 0, missing: 0 };
+  const out = { ready: 0, missing: 0, handoff: 0 };
   const until = new Date(Date.parse(today) + LEAD_DAYS * 86_400_000).toISOString().slice(0, 10);
   const { data } = await db().from("bookings").select(DAY).gte("date", today).lte("date", until).not("status", "in", `(${DEAD.join(",")})`).range(0, 1999);
   const seen = new Set<string>();
@@ -270,10 +316,11 @@ export async function runCertificates(today = todayISO()) {
     // a row to claim against
     if (!t.row) {
       await db().from("training_certificates").upsert({ training_key: t.key }, { onConflict: "training_key", ignoreDuplicates: true });
-      t.row = { training_key: t.key, logo_path: null, logo_name: null, names: null, line1: null, line2: null, ready_sent_at: null, ready_signature: null, missing_sent_on: null, sent_names: null, prev_sent_names: null, client_request_sent_at: null, client_request_to: null };
+      t.row = { training_key: t.key, logo_path: null, logo_name: null, names: null, line1: null, line2: null, ready_sent_at: null, ready_signature: null, missing_sent_on: null, sent_names: null, prev_sent_names: null, client_request_sent_at: null, client_request_to: null, printed_at: null, delivered_at: null, handoff_reminded_on: null };
     }
     if (await sendIfReady(t, today)) out.ready++;
     else if (daysUntil(today, t.lastDate) <= LEAD_DAYS && (await sendMissing(t, today))) out.missing++;
+    if (await sendHandoff(t, today)) out.handoff++;
   }
   return out;
 }
@@ -302,6 +349,9 @@ export type CertificateRow = {
   contactEmail: string;
   requestedAt: string | null;
   requestedTo: string | null;
+  // ticked by hand: printed, and handed to the trainer for the client
+  printedAt: string | null;
+  deliveredAt: string | null;
 };
 
 // Every training that hasn't ended (last day today or later, and from CERT_DASHBOARD_FROM), one row each,
@@ -362,6 +412,8 @@ export async function certificatesOverview(today = todayISO()): Promise<Certific
         contactEmail: days.find((d) => d.contact_email)?.contact_email ?? "",
         requestedAt: r?.client_request_sent_at ?? null,
         requestedTo: r?.client_request_to ?? null,
+        printedAt: r?.printed_at ?? null,
+        deliveredAt: r?.delivered_at ?? null,
       };
     })
     .sort((a, b) => a.lastDate.localeCompare(b.lastDate));

@@ -204,6 +204,9 @@
     "sent_names",
     "prev_sent_names",
     "client_request_sent_at",
-    "client_request_to"
+    "client_request_to",
+    "printed_at",
+    "delivered_at",
+    "handoff_reminded_on"
   ]
 }
