@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clientRequestEmail,
+  handoffReminder,
   LOGO_AREA,
   LOGO_MAX_H,
   LOGO_MAX_W,
@@ -239,5 +240,21 @@ describe("clientRequestEmail", () => {
     expect(subject).toContain(": logo for");
     expect(html).not.toContain("final list of attendees</b>");
     expect(html).toContain("as soon as you can");
+  });
+});
+
+describe("handoffReminder", () => {
+  const base = { lastDate: "2026-12-10", emailed: true, printed: false, delivered: false };
+  it("asks to print 3 days before, and to hand over 2 days before", () => {
+    expect(handoffReminder({ ...base, today: "2026-12-07" })).toBe("print");
+    expect(handoffReminder({ ...base, today: "2026-12-08" })).toBe("deliver");
+    expect(handoffReminder({ ...base, today: "2026-12-08", printed: true })).toBe("deliver");
+  });
+  it("stays quiet on other days, once ticked, or before the certificates were emailed", () => {
+    expect(handoffReminder({ ...base, today: "2026-12-06" })).toBeNull();
+    expect(handoffReminder({ ...base, today: "2026-12-09" })).toBeNull();
+    expect(handoffReminder({ ...base, today: "2026-12-07", printed: true })).toBeNull();
+    expect(handoffReminder({ ...base, today: "2026-12-08", delivered: true })).toBeNull();
+    expect(handoffReminder({ ...base, today: "2026-12-07", emailed: false })).toBeNull();
   });
 });

@@ -206,6 +206,7 @@
     "client_request_sent_at",
     "client_request_to",
     "printed_at",
-    "delivered_at"
+    "delivered_at",
+    "handoff_reminded_on"
   ]
 }
