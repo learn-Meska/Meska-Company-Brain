@@ -583,6 +583,23 @@ describe("deleting a training", () => {
   });
 });
 
+describe("Follow every training (growth.oversee)", () => {
+  beforeEach(() => {
+    h.fake.tables.app_users = [{ id: "admin-1", roles: ["admin"] }];
+    h.free = [{ id: TRAINER, full_name: "Trainer One" }];
+    h.me = { id: "director", role: "growth", real_role: "growth", full_name: "Director", trainer_id: null, team_admin_of: [], permissions: ["growth.oversee"] } as typeof h.me;
+  });
+  const fields = (id: string, over: Record<string, string> = {}) => form({ id, date: "2099-02-10", start: "10:00", end: "15:00", location: "Cairo", ...over });
+  it("moves a training an admin created, but never picks the trainer, cancels, or edits a delivered day", async () => {
+    row(LAST_DAY).created_by = "admin-1";
+    expect(await editBooking(fields(LAST_DAY, { trainer_id: "none" }))).toEqual({ error: expect.stringMatching(/Training Excellence assigns the trainer/) });
+    expect(await cancelBooking(form({ id: LAST_DAY, reason: LONG_REASON }))).toEqual({ error: "Booking not found." });
+    expect(await editBooking(fields(DONE_DAY))).toEqual({ error: "Booking not found." });
+    expect(await editBooking(fields(LAST_DAY))).toEqual({ ok: expect.stringMatching(/confirm the new date/) });
+    expect(row(LAST_DAY)).toMatchObject({ date: "2099-02-10", status: "awaiting_trainer", trainer_id: TRAINER });
+  });
+});
+
 describe("Edit Growth trainings (growth.edit)", () => {
   const NEW_DATE = "2099-02-10";
   const fields = (id: string, over: Record<string, string> = {}) => form({ id, date: NEW_DATE, start: "10:00", end: "15:00", location: "Cairo", ...over });
@@ -606,7 +623,8 @@ describe("Edit Growth trainings (growth.edit)", () => {
     expect(await cancelBooking(form({ id: LAST_DAY, reason: LONG_REASON }))).toEqual({ error: "Booking not found." });
     expect(row(LAST_DAY)).toMatchObject({ date: FUTURE, status: "confirmed" });
   });
-  it("not on trainings an admin created, nor on delivered days", async () => {
+  it("growth.edit alone: not on trainings an admin created, nor on delivered days", async () => {
+    h.me = { ...h.me, team_admin_of: [], permissions: ["growth.edit"] } as typeof h.me;
     row(LAST_DAY).created_by = "admin-1";
     expect(await editBooking(fields(LAST_DAY))).toEqual({ error: "Booking not found." });
     expect(await editBooking(fields(DONE_DAY))).toEqual({ error: "Booking not found." });

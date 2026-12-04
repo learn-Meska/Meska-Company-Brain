@@ -32,6 +32,11 @@ export const ACCESS: Record<Team, AccessDef[]> = {
     { key: "growth.edit", label: "Edit Growth trainings", hint: "Change the date, time and location of trainings other Growth members created, even confirmed ones" },
     { key: "growth.deal_value", label: "See deal value", hint: "Value and training outline on deals" },
     { key: "growth.emails", label: "Get emails", hint: "Emails about trainings they're on" },
+    {
+      key: "growth.oversee",
+      label: "Follow every training",
+      hint: "See every deal and its content (read-only), get every workflow email Training Excellence gets, and change the date, time and location of any training. Never the trainer",
+    },
   ],
   content: [
     { key: "content.view", label: "View content requests", hint: "See deals, audience, training outline and training days" },
@@ -85,7 +90,7 @@ export function leaderError(level: Level, leaderId: string | null | undefined, o
 export type DealScope = "all" | "team" | "own";
 export function dealScope(u: Actor): DealScope {
   if (u.role !== "growth" || u.real_role === "admin") return "all";
-  if ((u.team_admin_of ?? []).includes("growth")) return "all";
+  if ((u.team_admin_of ?? []).includes("growth") || (u.permissions ?? []).includes("growth.oversee")) return "all";
   return (u.team_leader_of ?? []).includes("growth") ? "team" : "own";
 }
 
@@ -100,6 +105,8 @@ export function visibleOwners(u: Actor, people: Member[]): string[] | null {
 // Does this login, in the view it's using now, have this access?
 export function hasAccess(u: Actor, key: string) {
   if (u.role === "admin") return true;
+  // "Follow every training" (the Growth director) also reads every content request, without writing.
+  if (key === "content.view" && u.role === "growth") return hasAccess(u, "growth.oversee");
   const team = portalOf(key);
   if (!team || u.role !== team) return false;
   // a company admin previewing a portal sees it as its admin would
@@ -215,6 +222,12 @@ export function homePath(u: Actor & { trainer_id?: string | null }): string {
   }
   if (ledTeam(u) || leaderTeam(u)) return "/team";
   return u.trainer_id ? "/me" : "/no-access";
+}
+
+// A Growth login with "Follow every training" (stored access, whatever view they're in): they get every workflow
+// email Training Excellence gets, from a new deal to the content reaching the trainer.
+export function followsEverything(u: { roles?: string[] | null; team_admin_of?: string[] | null; permissions?: string[] | null }) {
+  return (u.roles ?? []).includes("growth") && ((u.team_admin_of ?? []).includes("growth") || (u.permissions ?? []).includes("growth.oversee"));
 }
 
 // Whether someone in this role gets the team's bell and email messages.

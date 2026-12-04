@@ -8,7 +8,7 @@ import { db } from "@/lib/supabase";
 import { esc } from "@/lib/email";
 import { checkFile, downloadName, safeName } from "@/lib/files";
 import { fmtDate, friendlyError, isUuid } from "@/lib/format";
-import { audit, BOOKING_SELECT, notify, trainerRecipient, userById, usersWithRoles, type BookingRow } from "@/lib/notify";
+import { audit, BOOKING_SELECT, growthFollowers, notify, trainerRecipient, userById, usersWithRoles, type BookingRow } from "@/lib/notify";
 import { trainingTeam } from "@/lib/team";
 
 const MAX_GUIDE = 20000;
@@ -119,6 +119,24 @@ export async function submitContent(dealId: string, guide: string) {
         ],
         next: ["Open the content and review the guide and files.", "<b>Approve</b> it by submitting, so the trainer and the team are notified, or <b>send it back</b> with a note on what to change."],
         button: "Review the content",
+      },
+    });
+    // Growth logins following every training are told where it stands, with nothing to do.
+    const followers = await growthFollowers();
+    if (followers.length) await notify(followers, {
+      title: `Content waiting for approval: ${label}`,
+      body: `${me.full_name} sent the content to the content team leader.`,
+      link: `/content/${dealId}`,
+      email: {
+        subject: `Content sent for approval: ${label}`,
+        heading: "The content is waiting for the content team's approval",
+        intro: `<b>${esc(me.full_name)}</b> prepared the content for this training and sent it to their team leader for approval. Nothing is needed from you; the trainer gets it once it's approved.`,
+        rows: [
+          ["Company", esc(d.deal.company_name)],
+          ["Program", esc(d.days[0].program_name)],
+          ["Files", String(count ?? 0)],
+        ],
+        button: "See the content",
       },
     });
     revalidatePath(`/content/${dealId}`);
