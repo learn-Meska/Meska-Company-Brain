@@ -49,7 +49,10 @@ export async function seesDealOf(me: Parameters<typeof growthOwnerIds>[0], creat
 
 // "Edit Growth trainings" (growth.edit): trainings a Growth login created, among the ones this login can open.
 // Days already delivered stay as they are. Trainings created by admins or Training Excellence are not included.
+// "Follow every training" (growth.oversee) edits any training, whoever created it. Never the trainer: editBooking
+// refuses a trainer change from anyone without te.edit.
 export async function editsGrowthTraining(me: Parameters<typeof growthOwnerIds>[0] & Parameters<typeof hasAccess>[0], b: { created_by: string | null; finished_at: string | null }) {
+  if (me.role === "growth" && hasAccess(me, "growth.oversee")) return !b.finished_at;
   if (me.role !== "growth" || !hasAccess(me, "growth.edit") || !b.created_by || b.finished_at) return false;
   const { data } = await db().from("app_users").select("roles").eq("id", b.created_by).maybeSingle();
   if (!((data as { roles: string[] | null } | null)?.roles ?? []).includes("growth")) return false;

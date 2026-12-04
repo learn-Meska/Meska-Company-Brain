@@ -14,6 +14,8 @@ import {
   memberChangeError,
   portalOf,
   calendarHref,
+  dealScope,
+  followsEverything,
   seesCalendar,
   TEAMS,
   withoutTeam,
@@ -273,5 +275,26 @@ describe("calendar", () => {
     expect(calendarHref(member("growth"), b, ["g1"])).toBe("/bookings/b1");
     expect(calendarHref(member("growth"), b, ["g2"])).toBeNull();
     expect(calendarHref(companyAdmin, b, null)).toBe("/bookings/b1");
+  });
+});
+
+describe("Follow every training (growth.oversee)", () => {
+  const director = { ...growthMember, permissions: ["growth.oversee"] };
+  it("reads every content request and sees every deal, without writing content or touching other portals", () => {
+    expect(hasAccess(director, "content.view")).toBe(true);
+    expect(hasAccess(growthLead, "content.view")).toBe(true); // a Growth portal admin has every Growth access
+    expect(hasAccess(director, "content.write")).toBe(false);
+    expect(hasAccess(director, "content.submit")).toBe(false);
+    expect(hasAccess(director, "te.assign")).toBe(false);
+    expect(hasAccess(director, "te.edit")).toBe(false);
+    expect(hasAccess(growthMember, "content.view")).toBe(false);
+    expect(dealScope(director)).toBe("all");
+    expect(dealScope(growthMember)).toBe("own");
+  });
+  it("gets every workflow email when stored with the access or as Growth portal admin", () => {
+    expect(followsEverything({ roles: ["growth"], permissions: ["growth.oversee"] })).toBe(true);
+    expect(followsEverything({ roles: ["growth"], team_admin_of: ["growth"] })).toBe(true);
+    expect(followsEverything({ roles: ["growth"], permissions: ["growth.emails"] })).toBe(false);
+    expect(followsEverything({ roles: ["content"], permissions: ["growth.oversee"] })).toBe(false);
   });
 });
