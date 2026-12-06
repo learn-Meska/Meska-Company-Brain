@@ -4,7 +4,7 @@ import { fmtTime, isMonth, todayISO } from "@/lib/format";
 import type { BookingRow } from "@/lib/notify";
 import { MonthPicker } from "@/components/calendar-filters";
 import { b2cNote, B2C_STATUS, type B2CStatus } from "@/lib/b2c";
-import { SUPPORT, SUPPORT_ROLES } from "@/lib/phase";
+import { SUPPORT, SUPPORT_ROLES, supportIds } from "@/lib/phase";
 import { FeedbackShare } from "@/components/feedback-share";
 import { offersB2CQr } from "@/lib/b2c-feedback";
 
@@ -183,9 +183,9 @@ export function MonthCalendar({
                       {(showTrainer || helping?.has(b.id)) && <div><b>Trainer:</b> {b.trainers?.full_name ?? <i>needs a trainer</i>}</div>}
                       {people &&
                         SUPPORT_ROLES.map((r) => {
-                          const id = b[SUPPORT[r].col];
+                          const names = supportIds(b, r).flatMap((id) => people.get(id) ?? []);
                           // on their own calendar the label above already says what they do
-                          return id && people.has(id) && helping?.get(b.id) !== SUPPORT[r].badge ? <div key={r}><b>{SUPPORT[r].label}:</b> {people.get(id)}</div> : null;
+                          return names.length && helping?.get(b.id) !== SUPPORT[r].badge ? <div key={r}><b>{SUPPORT[r].label}{names.length > 1 ? "s" : ""}:</b> {names.join(", ")}</div> : null;
                         })}
                       <div><b>Time:</b> {fmtTime(b.start_time)} - {fmtTime(b.end_time)}</div>
                       <div className="truncate"><b>Location:</b> {b.location ?? ""}</div>

@@ -5,7 +5,7 @@ import { Ticket } from "@/components/ticket";
 import { DealCard } from "@/components/deal-card";
 import { can, canBook, requireRole } from "@/lib/auth";
 import { SupportCard } from "@/components/support-card";
-import { SUPPORT, SUPPORT_ROLES, type SupportRole } from "@/lib/phase";
+import { helpers, SUPPORT, type SupportRole } from "@/lib/phase";
 import { trainerStatusesFor } from "@/lib/availability";
 import { supportNames, supportOf } from "@/lib/support";
 import { AssignPanel } from "@/components/assign-panel";
@@ -61,13 +61,14 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
   const [statuses, people] = canPickSupport
     ? await Promise.all([trainerStatusesFor([{ id: b.id, date: b.date, start: b.start_time.slice(0, 5), end: b.end_time.slice(0, 5) }]), supportNames([b])])
     : [null, new Map<string, string>()];
-  const onDay = [b.trainer_id, ...SUPPORT_ROLES.map((r) => supportOf(b, r))];
+  const onDay = [b.trainer_id, ...helpers(b)];
   const supportRole = (role: SupportRole) => {
-    const id = supportOf(b, role);
+    const ids = supportOf(b, role);
     return {
-      current: id ? { id, name: people.get(id) ?? SUPPORT[role].label } : null,
+      current: ids.map((id) => ({ id, name: people.get(id) ?? SUPPORT[role].label })),
+      // a shadower can't be added twice; the co-facilitator's own name stays in their dropdown
       options: (statuses?.trainers ?? [])
-        .filter((t) => t.canSupport[role] && (t.id === id || !onDay.includes(t.id)) && statuses!.days[0].status[t.id] !== "booked")
+        .filter((t) => t.canSupport[role] && ((!SUPPORT[role].many && ids.includes(t.id)) || !onDay.includes(t.id)) && statuses!.days[0].status[t.id] !== "booked")
         .map((t) => ({ id: t.id, full_name: t.full_name, note: statuses!.days[0].status[t.id] === "free" ? "available" : "availability not added" })),
     };
   };

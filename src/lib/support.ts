@@ -4,34 +4,34 @@ import { esc, siteUrl } from "./email";
 import { fmtDate, fmtTime, todayISO, trainerTitle } from "./format";
 import { trainingIcs } from "./ics";
 import { bookingRows, notify, stepFor, userById, type BookingRow } from "./notify";
-import { SUPPORT, SUPPORT_ROLES, type SupportRole } from "./phase";
+import { helpers, SUPPORT, SUPPORT_ROLES, supportIds, type SupportCols, type SupportRole } from "./phase";
 
-// The optional co-facilitator and shadower of a training day.
+// The optional co-facilitator and shadowers of a training day.
 // No auth checks here, so never export these from a "use server" file.
 
-type Who = { shadower_id?: string | null; cofacilitator_id?: string | null };
-export const supportOf = (b: Who, role: SupportRole) => b[SUPPORT[role].col] ?? null;
+type Who = SupportCols;
+export const supportOf = supportIds;
 // Days someone supports, for .or(...): the id must be a checked uuid.
-export const supportFilter = (trainerId: string) => SUPPORT_ROLES.map((r) => `${SUPPORT[r].col}.eq.${trainerId}`).join(",");
-export const supportRole = (b: Who, trainerId: string) => SUPPORT_ROLES.find((r) => supportOf(b, r) === trainerId) ?? null;
+export const supportFilter = (trainerId: string) => `cofacilitator_id.eq.${trainerId},shadower_ids.cs.{${trainerId}}`;
+export const supportRole = (b: Who, trainerId: string) => SUPPORT_ROLES.find((r) => supportOf(b, r).includes(trainerId)) ?? null;
 
 // Names of the co-facilitators and shadowers on these days (trainer id -> name).
 export async function supportNames(rows: Who[]) {
-  const ids = [...new Set(rows.flatMap((r) => SUPPORT_ROLES.map((role) => supportOf(r, role))).filter((x): x is string => !!x))];
+  const ids = [...new Set(rows.flatMap(helpers))];
   if (!ids.length) return new Map<string, string>();
   const { data } = await db().from("trainers").select("id, full_name").in("id", ids);
   return new Map(((data ?? []) as { id: string; full_name: string }[]).map((t) => [t.id, t.full_name]));
 }
 
-// "Co-facilitator" / "Shadower" and the name, for each role the day has.
+// "Co-facilitator" / "Shadowers" and the names, for each role the day has.
 export function supportLines(b: Who, names: Map<string, string>): [string, string][] {
   return SUPPORT_ROLES.flatMap((role) => {
-    const id = supportOf(b, role);
-    return id ? [[SUPPORT[role].label, names.get(id) ?? "—"] as [string, string]] : [];
+    const ids = supportOf(b, role);
+    return ids.length ? [[ids.length > 1 ? `${SUPPORT[role].label}s` : SUPPORT[role].label, ids.map((id) => names.get(id) ?? "—").join(", ")] as [string, string]] : [];
   });
 }
 
-// Why this trainer can't take the role, or null. `others` are the day's trainer and the other role. Being booked is
+// Why this trainer can't take the role, or null. `others` are everyone else on the day. Being booked is
 // checked here for a clear message; the database refuses it as well.
 export async function supportError(d: { id: string; date: string; slots: string[] }, role: SupportRole, id: string, others: (string | null)[]) {
   const { label, fits, who } = SUPPORT[role];
@@ -51,7 +51,7 @@ export async function isBooked(trainerId: string, d: { id: string; date: string;
 
 // How many sessions a trainer has shadowed, and how many are coming up.
 export async function shadowCounts(trainerId: string) {
-  const { data } = await db().from("bookings").select("date, status").eq("shadower_id", trainerId).in("status", ["awaiting_trainer", "confirmed"]);
+  const { data } = await db().from("bookings").select("date, status").contains("shadower_ids", [trainerId]).in("status", ["awaiting_trainer", "confirmed"]);
   const rows = (data ?? []) as { date: string; status: string }[];
   const today = todayISO();
   return { done: rows.filter((r) => r.status === "confirmed" && r.date < today).length, upcoming: rows.filter((r) => r.date >= today).length };

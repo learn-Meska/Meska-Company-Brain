@@ -135,67 +135,77 @@ describe("assigning a trainer to Growth's request", () => {
 describe("shadowers", () => {
   const SHADOW = "33333333-3333-4333-8333-333333333335";
   const SENIOR = "33333333-3333-4333-8333-333333333336";
-  const pickShadow = (id: string, who: string) => setSupport(form({ id, role: "shadower", trainer: who }));
+  const OFF = "33333333-3333-4333-8333-333333333337";
+  const addShadow = (id: string, who: string) => setSupport(form({ id, role: "shadower", op: "add", trainer: who }));
+  const removeShadow = (id: string, who: string) => setSupport(form({ id, role: "shadower", op: "remove", trainer: who }));
   beforeEach(() => {
     h.fake.tables.trainers.push(
       { id: SHADOW, full_name: "Shadow One", email: "shadow@example.com", user_id: null, active: true, phase: "shadowing" },
       { id: SENIOR, full_name: "Senior", email: "senior@example.com", user_id: null, active: true, phase: "upskilling" },
+      { id: OFF, full_name: "Gone", email: "gone@example.com", user_id: null, active: false, phase: "active" },
     );
     h.fake.tables.booking_locks = [];
     for (const d of h.fake.tables.bookings) d.slots = ["morning"];
   });
   const needs = () => Object.assign(row(NEXT_DAY) as object, { status: "needs_trainer", trainer_id: null });
 
-  it("is optional: assigning without one leaves the day without a shadower", async () => {
+  it("is optional: assigning without one leaves the day without shadowers", async () => {
     needs();
-    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerId: null }])).toEqual({ ok: expect.stringMatching(/^Assigned/) });
-    expect(row(NEXT_DAY)).toMatchObject({ trainer_id: TRAINER, shadower_id: null });
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerIds: [] }])).toEqual({ ok: expect.stringMatching(/^Assigned/) });
+    expect(row(NEXT_DAY)).toMatchObject({ trainer_id: TRAINER, shadower_ids: [] });
   });
-  it("is saved with the trainer, and emailed", async () => {
+  it("several are saved with the trainer, whatever their phase, and each is emailed", async () => {
     needs();
-    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerId: SHADOW }])).toEqual({ ok: expect.stringMatching(/^Assigned/) });
-    expect(row(NEXT_DAY)).toMatchObject({ trainer_id: TRAINER, shadower_id: SHADOW });
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerIds: [SHADOW, SENIOR, SHADOW] }])).toEqual({ ok: expect.stringMatching(/^Assigned/) });
+    expect(row(NEXT_DAY)).toMatchObject({ trainer_id: TRAINER, shadower_ids: [SHADOW, SENIOR] });
     expect(h.notified).toContainEqual({ to: ["shadow@example.com"], title: "You're shadowing: AI in HR — Day 2" });
-    expect(h.audits).toContain("shadower_assigned");
+    expect(h.notified).toContainEqual({ to: ["senior@example.com"], title: "You're shadowing: AI in HR — Day 2" });
+    expect(h.audits.filter((a) => a === "shadower_assigned")).toHaveLength(2);
   });
-  it("refuses someone who isn't shadowing, the trainer, or a booked shadower, and saves nothing", async () => {
+  it("refuses an inactive trainer, the trainer, or a booked shadower, and saves nothing", async () => {
     needs();
-    for (const [trainerId, shadowerId, why] of [[TRAINER, SENIOR, /can't be the shadower/], [SHADOW, SHADOW, /two roles/]] as const)
-      expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId, shadowerId }])).toEqual({ error: expect.stringMatching(why) });
+    for (const [trainerId, shadowerIds, why] of [[TRAINER, [SHADOW, OFF], /can't be the shadower/], [SHADOW, [SHADOW], /two roles/]] as const)
+      expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId, shadowerIds: [...shadowerIds] }])).toEqual({ error: expect.stringMatching(why) });
     h.fake.tables.booking_locks = [{ trainer_id: SHADOW, date: FUTURE, slot: "morning", booking_id: "other" }];
-    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerId: SHADOW }])).toEqual({ error: expect.stringMatching(/already booked/) });
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerIds: [SENIOR, SHADOW] }])).toEqual({ error: expect.stringMatching(/already booked/) });
     expect(row(NEXT_DAY)).toMatchObject({ status: "needs_trainer", trainer_id: null });
     expect(h.notified).toEqual([]);
   });
-  it("can be added, changed for nobody, and is told each time", async () => {
-    expect(await pickShadow(LAST_DAY, SHADOW)).toEqual({ ok: expect.stringMatching(/will shadow/) });
-    expect(await pickShadow(LAST_DAY, "")).toEqual({ ok: expect.stringMatching(/removed/) });
-    expect(row(LAST_DAY)).toMatchObject({ shadower_id: null });
-    expect(h.notified.map((n) => n.title)).toEqual(["You're shadowing: AI in HR — Day 3", "You're no longer shadowing: AI in HR — Day 3"]);
+  it("can be added one by one and removed one by one, and each is told", async () => {
+    expect(await addShadow(LAST_DAY, SHADOW)).toEqual({ ok: expect.stringMatching(/Shadow One will shadow/) });
+    expect(await addShadow(LAST_DAY, SENIOR)).toEqual({ ok: expect.stringMatching(/Senior will shadow/) });
+    expect(await addShadow(LAST_DAY, SENIOR)).toEqual({ ok: "Nothing changed." });
+    expect(row(LAST_DAY)).toMatchObject({ shadower_ids: [SHADOW, SENIOR] });
+    expect(await removeShadow(LAST_DAY, SHADOW)).toEqual({ ok: expect.stringMatching(/Shadow One was removed/) });
+    expect(row(LAST_DAY)).toMatchObject({ shadower_ids: [SENIOR] });
+    expect(h.notified.map((n) => n.title)).toEqual(["You're shadowing: AI in HR — Day 3", "You're shadowing: AI in HR — Day 3", "You're no longer shadowing: AI in HR — Day 3"]);
+    expect(await addShadow(LAST_DAY, OFF)).toEqual({ error: expect.stringMatching(/can't be the shadower/) });
   });
   it("only Training Excellence and admins choose; delivered days don't change", async () => {
-    expect(await pickShadow(DONE_DAY, SHADOW)).toEqual({ error: expect.stringMatching(/before the training day/) });
+    expect(await addShadow(DONE_DAY, SHADOW)).toEqual({ error: expect.stringMatching(/before the training day/) });
     for (const role of ["growth", "content", "trainer"]) {
       h.me = { ...h.me, role };
-      await expect(pickShadow(LAST_DAY, SHADOW)).rejects.toThrow(/REDIRECT/);
+      await expect(addShadow(LAST_DAY, SHADOW)).rejects.toThrow(/REDIRECT/);
     }
   });
-  it("comes off a day that moves to a time they're booked, and is told", async () => {
-    Object.assign(row(LAST_DAY) as object, { shadower_id: SHADOW });
+  it("only the one booked at the new time comes off a day that moves, and is told", async () => {
+    Object.assign(row(LAST_DAY) as object, { shadower_ids: [SHADOW, SENIOR] });
     h.fake.tables.booking_locks = [{ trainer_id: SHADOW, date: "2099-03-01", slot: "morning", booking_id: "other" }];
     h.free = [{ id: TRAINER }];
     expect(await editBooking(form({ id: LAST_DAY, date: "2099-03-01", start: "10:00", end: "15:00", location: "Cairo" }))).toEqual({ ok: expect.stringMatching(/^Saved/) });
-    expect(row(LAST_DAY)).toMatchObject({ shadower_id: null, trainer_id: TRAINER });
+    expect(row(LAST_DAY)).toMatchObject({ shadower_ids: [SENIOR], trainer_id: TRAINER });
     expect(h.notified).toContainEqual({ to: ["shadow@example.com"], title: "You're no longer shadowing: AI in HR — Day 3" });
+    expect(h.notified).toContainEqual({ to: ["senior@example.com"], title: "Updated, you're shadowing: AI in HR — Day 3" });
   });
   it("an Active trainer can be co-facilitator or shadower, but not both on one day", async () => {
     Object.assign(h.fake.tables.trainers.find((x) => x.id === SENIOR)!, { phase: "active" });
     needs();
-    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, cofacilitatorId: SENIOR, shadowerId: SENIOR }])).toEqual({ error: expect.stringMatching(/two roles/) });
-    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, cofacilitatorId: SENIOR, shadowerId: SHADOW }])).toEqual({ ok: expect.stringMatching(/^Assigned/) });
-    expect(row(NEXT_DAY)).toMatchObject({ trainer_id: TRAINER, cofacilitator_id: SENIOR, shadower_id: SHADOW });
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, cofacilitatorId: SENIOR, shadowerIds: [SHADOW, SENIOR] }])).toEqual({ error: expect.stringMatching(/two roles/) });
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, cofacilitatorId: SENIOR, shadowerIds: [SHADOW] }])).toEqual({ ok: expect.stringMatching(/^Assigned/) });
+    expect(row(NEXT_DAY)).toMatchObject({ trainer_id: TRAINER, cofacilitator_id: SENIOR, shadower_ids: [SHADOW] });
     expect(h.notified).toContainEqual({ to: ["senior@example.com"], title: "You're co-facilitating: AI in HR — Day 2" });
-    expect(await pickShadow(LAST_DAY, SENIOR)).toEqual({ ok: expect.stringMatching(/will shadow/) });
+    expect(await addShadow(NEXT_DAY, SENIOR)).toEqual({ error: expect.stringMatching(/two roles/) });
+    expect(await addShadow(LAST_DAY, SENIOR)).toEqual({ ok: expect.stringMatching(/will shadow/) });
   });
   it("someone in Shadowing can't co-facilitate, and a co-facilitator is told when removed", async () => {
     const pick = (trainer: string) => setSupport(form({ id: LAST_DAY, role: "cofacilitator", trainer }));
@@ -205,11 +215,13 @@ describe("shadowers", () => {
     expect(await pick("")).toEqual({ ok: expect.stringMatching(/removed/) });
     expect(h.notified.map((n) => n.title)).toEqual(["You're co-facilitating: AI in HR — Day 3", "You're no longer co-facilitating: AI in HR — Day 3"]);
     expect(await setSupport(form({ id: LAST_DAY, role: "boss", trainer: SENIOR }))).toEqual({ error: expect.any(String) });
+    expect(await setSupport(form({ id: LAST_DAY, role: "cofacilitator", op: "add", trainer: SENIOR }))).toEqual({ error: expect.any(String) });
   });
-  it("is told when the day is cancelled", async () => {
-    Object.assign(row(LAST_DAY) as object, { shadower_id: SHADOW });
+  it("every shadower is told when the day is cancelled", async () => {
+    Object.assign(row(LAST_DAY) as object, { shadower_ids: [SHADOW, SENIOR] });
     expect(await cancelBooking(form({ id: LAST_DAY, reason: LONG_REASON }))).toMatchObject({ ok: expect.any(String) });
     expect(h.notified).toContainEqual({ to: ["shadow@example.com"], title: "Cancelled: AI in HR — Day 3, which you were shadowing" });
+    expect(h.notified).toContainEqual({ to: ["senior@example.com"], title: "Cancelled: AI in HR — Day 3, which you were shadowing" });
   });
 });
 
