@@ -43,6 +43,7 @@
     "delivery_reminder_sent_at",
     "feedback_emailed_at",
     "shadower_id",
+    "shadower_ids",
     "cofacilitator_id"
   ],
   "training_change_requests": [

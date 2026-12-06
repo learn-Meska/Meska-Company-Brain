@@ -22,17 +22,19 @@ export function phaseAround(p: Phase): { prev: Phase | null; next: Phase | null 
 type Person = { active: boolean; phase: string };
 // Co-facilitator: anyone Active, or in the Co-facilitating phase.
 export const canCofacilitate = (t: Person) => t.active && (t.phase === "active" || t.phase === "co_facilitating");
-// Shadower: anyone Active or in the Shadowing phase.
-export const canShadow = (t: Person) => t.active && (t.phase === "active" || t.phase === "shadowing");
+// Shadower: any active trainer, whatever their phase.
+export const canShadow = (t: Person) => t.active;
+// The most shadowers one day can have.
+export const MAX_SHADOWERS = 10;
 
-// The optional people on a training day besides its trainer.
+// The optional people on a training day besides its trainer: one co-facilitator, any number of shadowers.
 export const SUPPORT_ROLES = ["cofacilitator", "shadower"] as const;
 export type SupportRole = (typeof SUPPORT_ROLES)[number];
 export const isSupportRole = (v: unknown): v is SupportRole => SUPPORT_ROLES.some((r) => r === v);
 export const SUPPORT = {
   cofacilitator: {
     col: "cofacilitator_id",
-    arg: "cofacilitatorId",
+    many: false,
     label: "Co-facilitator",
     badge: "Co-facilitating",
     doing: "co-facilitating",
@@ -42,14 +44,21 @@ export const SUPPORT = {
     fits: canCofacilitate,
   },
   shadower: {
-    col: "shadower_id",
-    arg: "shadowerId",
+    col: "shadower_ids",
+    many: true,
     label: "Shadower",
     badge: "Shadowing",
     doing: "shadowing",
     verb: "shadow",
     role: "you attend with the trainer and don't deliver it.",
-    who: "Trainers who are Active or in the Shadowing phase.",
+    who: "Any active trainer. A day can have several.",
     fits: canShadow,
   },
 } as const;
+
+// Who has the role on a day, as a list (the co-facilitator is a list of at most one), and the column value for a list.
+export type SupportCols = { cofacilitator_id?: string | null; shadower_ids?: string[] | null };
+export const supportIds = (b: SupportCols, role: SupportRole): string[] => (role === "shadower" ? [...(b.shadower_ids ?? [])] : b.cofacilitator_id ? [b.cofacilitator_id] : []);
+export const supportCols = (role: SupportRole, ids: string[]): SupportCols => (role === "shadower" ? { shadower_ids: [...new Set(ids)] } : { cofacilitator_id: ids[0] ?? null });
+// Everyone besides the trainer on the day.
+export const helpers = (b: SupportCols) => SUPPORT_ROLES.flatMap((r) => supportIds(b, r));

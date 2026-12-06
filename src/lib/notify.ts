@@ -118,7 +118,7 @@ export type BookingRow = {
   trainer_id: string | null;
   // optional people besides the trainer (src/lib/phase.ts SUPPORT; no foreign keys, see the migrations)
   cofacilitator_id?: string | null;
-  shadower_id?: string | null;
+  shadower_ids?: string[] | null;
   same_trainer_pref: boolean;
   date: string;
   start_time: string;
