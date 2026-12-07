@@ -20,8 +20,8 @@ export function phaseAround(p: Phase): { prev: Phase | null; next: Phase | null 
 }
 
 type Person = { active: boolean; phase: string };
-// Co-facilitator: anyone Active, or in the Co-facilitating phase.
-export const canCofacilitate = (t: Person) => t.active && (t.phase === "active" || t.phase === "co_facilitating");
+// Co-facilitator: any active trainer, whatever their phase (Training Excellence decides).
+export const canCofacilitate = (t: Person) => t.active;
 // Shadower: any active trainer, whatever their phase.
 export const canShadow = (t: Person) => t.active;
 // The most shadowers one day can have.
@@ -40,7 +40,7 @@ export const SUPPORT = {
     doing: "co-facilitating",
     verb: "co-facilitate",
     role: "you deliver part of it with the trainer.",
-    who: "Trainers who are Active or in the Co-facilitating phase.",
+    who: "Any active trainer. A day has one.",
     fits: canCofacilitate,
   },
   shadower: {

@@ -207,11 +207,11 @@ describe("shadowers", () => {
     expect(await addShadow(NEXT_DAY, SENIOR)).toEqual({ error: expect.stringMatching(/two roles/) });
     expect(await addShadow(LAST_DAY, SENIOR)).toEqual({ ok: expect.stringMatching(/will shadow/) });
   });
-  it("someone in Shadowing can't co-facilitate, and a co-facilitator is told when removed", async () => {
+  it("any active trainer can co-facilitate, whatever their phase, and is told when removed", async () => {
     const pick = (trainer: string) => setSupport(form({ id: LAST_DAY, role: "cofacilitator", trainer }));
-    expect(await pick(SHADOW)).toEqual({ error: expect.stringMatching(/can't be the co-facilitator/) });
-    Object.assign(h.fake.tables.trainers.find((x) => x.id === SENIOR)!, { phase: "co_facilitating" });
-    expect(await pick(SENIOR)).toEqual({ ok: expect.stringMatching(/will co-facilitate/) });
+    Object.assign(h.fake.tables.trainers.find((x) => x.id === SENIOR)!, { active: false });
+    expect(await pick(SENIOR)).toEqual({ error: expect.stringMatching(/can't be the co-facilitator/) });
+    expect(await pick(SHADOW)).toEqual({ ok: expect.stringMatching(/will co-facilitate/) });
     expect(await pick("")).toEqual({ ok: expect.stringMatching(/removed/) });
     expect(h.notified.map((n) => n.title)).toEqual(["You're co-facilitating: AI in HR — Day 3", "You're no longer co-facilitating: AI in HR — Day 3"]);
     expect(await setSupport(form({ id: LAST_DAY, role: "boss", trainer: SENIOR }))).toEqual({ error: expect.any(String) });
