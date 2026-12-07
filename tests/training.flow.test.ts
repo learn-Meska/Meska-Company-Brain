@@ -181,8 +181,16 @@ describe("shadowers", () => {
     expect(h.notified.map((n) => n.title)).toEqual(["You're shadowing: AI in HR — Day 3", "You're shadowing: AI in HR — Day 3", "You're no longer shadowing: AI in HR — Day 3"]);
     expect(await addShadow(LAST_DAY, OFF)).toEqual({ error: expect.stringMatching(/can't be the shadower/) });
   });
-  it("only Training Excellence and admins choose; delivered days don't change", async () => {
-    expect(await addShadow(DONE_DAY, SHADOW)).toEqual({ error: expect.stringMatching(/before the training day/) });
+  it("a day that already happened can still get its co-facilitator and shadowers on record, without emails", async () => {
+    expect(await addShadow(DONE_DAY, SHADOW)).toEqual({ ok: expect.stringMatching(/recorded as shadower.*Nobody was emailed/) });
+    expect(await setSupport(form({ id: DONE_DAY, role: "cofacilitator", trainer: SENIOR }))).toEqual({ ok: expect.stringMatching(/recorded as co-facilitator/) });
+    expect(row(DONE_DAY)).toMatchObject({ shadower_ids: [SHADOW], cofacilitator_id: SENIOR });
+    expect(await removeShadow(DONE_DAY, SHADOW)).toEqual({ ok: expect.stringMatching(/removed from the record/) });
+    expect(h.notified).toEqual([]);
+    Object.assign(row(DONE_DAY) as object, { status: "cancelled" });
+    expect(await addShadow(DONE_DAY, SHADOW)).toEqual({ error: expect.stringMatching(/cancelled day/) });
+  });
+  it("only Training Excellence and admins choose", async () => {
     for (const role of ["growth", "content", "trainer"]) {
       h.me = { ...h.me, role };
       await expect(addShadow(LAST_DAY, SHADOW)).rejects.toThrow(/REDIRECT/);

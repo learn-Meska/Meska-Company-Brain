@@ -12,7 +12,7 @@ const Options = ({ list }: { list: SupportOption[] }) =>
 
 // Training Excellence (te.assign): choose, change or remove the optional co-facilitator of one day, and add or
 // remove its shadowers.
-export function SupportCard({ bookingId, roles }: { bookingId: string; roles: Record<SupportRole, Role> }) {
+export function SupportCard({ bookingId, roles, past = false }: { bookingId: string; roles: Record<SupportRole, Role>; past?: boolean }) {
   const co = roles.cofacilitator;
   const coNow = co.current[0] ?? null;
   const coList = coNow && !co.options.some((o) => o.id === coNow.id) ? [{ id: coNow.id, full_name: coNow.name, note: "" }, ...co.options] : co.options;
@@ -20,7 +20,11 @@ export function SupportCard({ bookingId, roles }: { bookingId: string; roles: Re
   return (
     <section className="card">
       <h2 className="h2 mb-1">Co-facilitator and shadowers</h2>
-      <p className="mb-3 text-xs text-muted">Both optional. Only trainers who aren&apos;t booked at this time. They&apos;re emailed, and it shows on the calendar.</p>
+      <p className="mb-3 text-xs text-muted">
+        {past
+          ? "This day already happened. Changes here only update the record (calendar, trainer profiles, shadowing count). Nobody is emailed."
+          : "Both optional. Only trainers who aren't booked at this time. They're emailed, and it shows on the calendar."}
+      </p>
       <div className="grid gap-4 md:grid-cols-2">
         <div>
           <label className="label" htmlFor="cofacilitator">{SUPPORT.cofacilitator.label}</label>
