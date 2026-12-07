@@ -16,7 +16,9 @@ describe("trainer phases", () => {
     expect(canShadow({ active: true, phase: "active" })).toBe(true);
     expect(canCofacilitate({ active: true, phase: "active" })).toBe(true);
     expect(canCofacilitate({ active: true, phase: "co_facilitating" })).toBe(true);
-    expect(canCofacilitate({ active: true, phase: "shadowing" })).toBe(false);
+    expect(canCofacilitate({ active: true, phase: "shadowing" })).toBe(true);
+    expect(canCofacilitate({ active: true, phase: "contracting" })).toBe(true);
+    expect(canCofacilitate({ active: false, phase: "active" })).toBe(false);
     expect(canShadow({ active: false, phase: "shadowing" })).toBe(false);
   });
 });
