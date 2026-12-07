@@ -7,7 +7,7 @@ import { can, canBook, requireRole } from "@/lib/auth";
 import { SupportCard } from "@/components/support-card";
 import { helpers, SUPPORT, type SupportRole } from "@/lib/phase";
 import { trainerStatusesFor } from "@/lib/availability";
-import { supportNames, supportOf } from "@/lib/support";
+import { supportIsPast, supportNames, supportOf } from "@/lib/support";
 import { AssignPanel } from "@/components/assign-panel";
 import { db } from "@/lib/supabase";
 import { ACTIVE_STATUSES, fmtDate, fmtDateTime, todayISO } from "@/lib/format";
@@ -57,7 +57,8 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
   const canCancel = ACTIVE_STATUSES.includes(b.status) && (can(me, "te.cancel") || (ownRequest && ["needs_trainer", "awaiting_trainer"].includes(b.status)));
   const { requested } = await searchParams;
   // Days with a trainer (a day still waiting for one picks them in the assign panel).
-  const canPickSupport = can(me, "te.assign") && ["awaiting_trainer", "confirmed"].includes(b.status) && !b.finished_at && b.date >= todayISO();
+  // Past days too, so who co-facilitated or shadowed can be put on record afterwards (nobody is emailed then).
+  const canPickSupport = can(me, "te.assign") && ["awaiting_trainer", "confirmed"].includes(b.status);
   const [statuses, people] = canPickSupport
     ? await Promise.all([trainerStatusesFor([{ id: b.id, date: b.date, start: b.start_time.slice(0, 5), end: b.end_time.slice(0, 5) }]), supportNames([b])])
     : [null, new Map<string, string>()];
@@ -91,7 +92,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
       {me.role === "admin" && me.real_role === "admin" && canReopen(b) && <ReopenTraining id={b.id} days={[{ id: b.id, label: `Day ${b.day_number} · ${fmtDateShort(b.date)}` }]} />}
       {b.deal_id && <DealCard dealId={b.deal_id} bookingId={b.id} showValue={can(me, "te.deal_value") || can(me, "growth.deal_value")} canEditParticipants={can(me, "te.edit") || can(me, "growth.new_deal")} />}
 
-      {canPickSupport && <SupportCard bookingId={b.id} roles={{ cofacilitator: supportRole("cofacilitator"), shadower: supportRole("shadower") }} />}
+      {canPickSupport && <SupportCard bookingId={b.id} past={supportIsPast(b)} roles={{ cofacilitator: supportRole("cofacilitator"), shadower: supportRole("shadower") }} />}
 
       <ChangeRequestSection bookingId={b.id} data={changes} viewer={viewer} canChangeItself={canChange || canCancel} />
 

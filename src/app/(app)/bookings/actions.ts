@@ -10,7 +10,7 @@ import { esc, siteUrl } from "@/lib/email";
 import { trainingIcs } from "@/lib/ics";
 import { cairoStart, fmtDate, fmtTime, friendlyError, isUuid, nowTimeCairo, slotsFor, todayISO, trainerTitle } from "@/lib/format";
 import { isSupportRole, MAX_SHADOWERS, SUPPORT, SUPPORT_ROLES, supportCols, type SupportRole } from "@/lib/phase";
-import { isBooked, supportError, supportLines, supportNames, supportOf, tellSupport } from "@/lib/support";
+import { isBooked, supportError, supportIsPast, supportLines, supportNames, supportOf, tellSupport } from "@/lib/support";
 import { assignableTrainers, trainerStatusesFor } from "@/lib/availability";
 import { searchTrainers } from "@/lib/search";
 import { getSetting } from "@/lib/scoring";
@@ -373,23 +373,23 @@ export async function assignTrainer(assignments: Assignment[]) {
 /* ---------- The optional co-facilitator and shadowers ---------- */
 
 // After a day's co-facilitator or shadowers changed: log it and tell the people added and removed. `tellStayed`
-// also tells the ones who stayed (when the trainer changed around them).
-async function supportMoved(by: string, b: BookingRow, role: SupportRole, was: string[], names: Map<string, string>, tellStayed = true) {
+// also tells the ones who stayed (when the trainer changed around them). `tell` false only logs it (a past day).
+async function supportMoved(by: string, b: BookingRow, role: SupportRole, was: string[], names: Map<string, string>, tellStayed = true, tell = true) {
   const now = supportOf(b, role);
   for (const id of was.filter((x) => !now.includes(x))) {
-    await audit(by, `${role}_removed`, b.id, { program: title(b), [role]: names.get(id) });
-    await tellSupport(b, role, id, "removed");
+    await audit(by, `${role}_removed`, b.id, { program: title(b), [role]: names.get(id), ...(tell ? {} : { past_day: true }) });
+    if (tell) await tellSupport(b, role, id, "removed");
   }
   for (const id of now) {
     if (!was.includes(id)) {
-      await audit(by, `${role}_assigned`, b.id, { program: title(b), [role]: names.get(id) });
-      await tellSupport(b, role, id, "assigned");
-    } else if (tellStayed) await tellSupport(b, role, id, "changed");
+      await audit(by, `${role}_assigned`, b.id, { program: title(b), [role]: names.get(id), ...(tell ? {} : { past_day: true }) });
+      if (tell) await tellSupport(b, role, id, "assigned");
+    } else if (tellStayed && tell) await tellSupport(b, role, id, "changed");
   }
 }
 
 // Training Excellence chooses, changes or removes the co-facilitator of one day ("set"), or adds or removes one of
-// its shadowers ("add", "remove").
+// its shadowers ("add", "remove"). On a day that already happened it is only recorded; nobody is emailed.
 export async function setSupport(fd: FormData) {
   const me = await requireAccess("te.assign");
   const id = String(fd.get("id") ?? "");
@@ -400,7 +400,8 @@ export async function setSupport(fd: FormData) {
   const { col, label, verb } = SUPPORT[role];
   const [b] = await loadBookings([id]);
   if (!b) return { error: "Training not found." };
-  if (!["needs_trainer", "awaiting_trainer", "confirmed"].includes(b.status) || b.finished_at || b.date < todayISO()) return { error: `The ${label.toLowerCase()} can only change before the training day.` };
+  const past = supportIsPast(b);
+  if (!(past ? ["awaiting_trainer", "confirmed"] : ["needs_trainer", "awaiting_trainer", "confirmed"]).includes(b.status)) return { error: `The ${label.toLowerCase()} can't change on a ${b.status === "cancelled" ? "cancelled" : "rejected"} day.` };
   const was = supportOf(b, role);
   const now = op === "add" ? [...new Set([...was, who!])] : op === "remove" ? was.filter((x) => x !== who) : who ? [who] : [];
   const added = now.filter((x) => !was.includes(x));
@@ -419,11 +420,12 @@ export async function setSupport(fd: FormData) {
   const { data, error } = await q.select("id");
   if (error) return { error: friendlyError(error.message) };
   if (!data?.length) return { error: "This training changed in the meantime. Refresh the page and try again." };
-  await supportMoved(me.id, { ...b, ...supportCols(role, now) }, role, was, names, false);
+  await supportMoved(me.id, { ...b, ...supportCols(role, now) }, role, was, names, false, !past);
   refresh();
   revalidatePath(`/bookings/${id}`);
   revalidatePath("/dashboard", "layout");
   const named = (ids: string[]) => ids.map((x) => names.get(x)).filter(Boolean).join(", ");
+  if (past) return { ok: added.length ? `${named(added) || `The ${label.toLowerCase()}`} is recorded as ${label.toLowerCase()} on this day. Nobody was emailed.` : `${named(removed) || `The ${label.toLowerCase()}`} was removed from the record. Nobody was emailed.` };
   return { ok: added.length ? `${named(added) || `The ${label.toLowerCase()}`} will ${verb} this day and was emailed.` : `${named(removed) || `The ${label.toLowerCase()}`} was removed and told.` };
 }
 

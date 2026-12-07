@@ -31,6 +31,10 @@ export function supportLines(b: Who, names: Map<string, string>): [string, strin
   });
 }
 
+// A day that already happened (or was marked delivered): its co-facilitator and shadowers can still be put on
+// record, without emailing anyone.
+export const supportIsPast = (b: { date: string; finished_at?: string | null }) => !!b.finished_at || b.date < todayISO();
+
 // Why this trainer can't take the role, or null. `others` are everyone else on the day. Being booked is
 // checked here for a clear message; the database refuses it as well.
 export async function supportError(d: { id: string; date: string; slots: string[] }, role: SupportRole, id: string, others: (string | null)[]) {
