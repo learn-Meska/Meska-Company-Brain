@@ -1,0 +1,55 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { cronAuthorized } from "@/lib/cron";
+import { sendEmail, siteUrl } from "@/lib/email";
+import { todayISO } from "@/lib/format";
+import { getSetting } from "@/lib/scoring";
+import { db } from "@/lib/supabase";
+import { cleanNotes, REPORT_RECIPIENTS, transcriptsReport, type TranscribedDay } from "@/lib/transcripts-report";
+
+type Entry = { booking_id: string; details: { parts?: number; minutes?: number; replaced_earlier?: number } | null; created_at: string };
+type Day = { id: string; program_name: string; day_number: number; date: string; deal_id: string | null; trainers: { full_name: string } | null; deals: { company_name: string | null } | null };
+
+// Called by the daily transcripts job (5 PM, on a Meska Mac) after it uploads the PDFs:
+// emails the report of the training days transcribed in the last 20 hours, or that there was nothing new.
+// Body (optional): {"notes": {"<booking id>": "one-line English summary"}}. Add ?dry=1 to get the email without sending it.
+export async function POST(request: NextRequest) {
+  if (!cronAuthorized(request)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const body: unknown = await request.json().catch(() => ({}));
+
+  const since = new Date(Date.now() - 20 * 3_600_000).toISOString();
+  const { data: log, error } = await db().from("audit_log").select("booking_id, details, created_at").eq("action", "transcript_uploaded").gte("created_at", since).order("created_at");
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // the latest upload per training day
+  const latest = new Map<string, Entry>();
+  for (const e of (log ?? []) as Entry[]) if (e.booking_id) latest.set(e.booking_id, e);
+
+  const ids = [...latest.keys()];
+  const { data: rows, error: e2 } = ids.length
+    ? await db().from("bookings").select("id, program_name, day_number, date, deal_id, trainers(full_name), deals(company_name)").in("id", ids)
+    : { data: [], error: null };
+  if (e2) return NextResponse.json({ error: e2.message }, { status: 500 });
+  const notes = cleanNotes((body as { notes?: unknown } | null)?.notes, ids);
+  const days: TranscribedDay[] = ((rows ?? []) as unknown as Day[]).map((b) => {
+    const d = latest.get(b.id)!.details ?? {};
+    return {
+      bookingId: b.id,
+      client: b.deals?.company_name || b.program_name,
+      program: b.program_name,
+      dayNumber: b.day_number,
+      date: b.date,
+      trainer: b.trainers?.full_name ?? null,
+      parts: d.parts ?? 1,
+      minutes: d.minutes ?? null,
+      replaced: (d.replaced_earlier ?? 0) > 0,
+      note: notes[b.id],
+    };
+  });
+
+  const { subject, html } = transcriptsReport(days, { today: todayISO(), site: siteUrl() });
+  if (request.nextUrl.searchParams.get("dry") === "1") return NextResponse.json({ days: days.length, subject, html });
+
+  const { emails } = await getSetting("transcripts_report", { emails: REPORT_RECIPIENTS });
+  const sent: string[] = [];
+  for (const to of emails) if (await sendEmail(to, subject, html)) sent.push(to);
+  return NextResponse.json({ days: days.length, subject, sent });
+}
