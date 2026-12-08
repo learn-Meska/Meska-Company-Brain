@@ -1208,14 +1208,46 @@ export async function createAudioUpload(bookingId: string, fileName: string) {
 export async function recordAudioFile(bookingId: string, path: string, fileName: string, size: number) {
   const r = await ownConfirmedPast(bookingId);
   if ("error" in r) return { error: r.error };
-  if (!path.startsWith(`${bookingId}/audio-`) || path.includes("..") || !isAudioPath(path) || checkAudioFile(path)) return { error: "Invalid upload." };
-  const { error } = await db().from("booking_materials").insert({ booking_id: bookingId, file_path: path, file_name: fileName.slice(0, 200), size_bytes: Number.isFinite(size) ? size : null, uploaded_by: r.me.id, kind: "brief" });
+  return saveAudio(r.me.id, r.b, path, fileName, size, false);
+}
+
+async function saveAudio(by: string, b: BookingRow, path: string, fileName: string, size: number, byTeam: boolean) {
+  if (!path.startsWith(`${b.id}/audio-`) || path.includes("..") || !isAudioPath(path) || checkAudioFile(path)) return { error: "Invalid upload." };
+  const { error } = await db().from("booking_materials").insert({ booking_id: b.id, file_path: path, file_name: fileName.slice(0, 200), size_bytes: Number.isFinite(size) ? size : null, uploaded_by: by, kind: "brief" });
   if (error) return { error: friendlyError(error.message) };
-  await audit(r.me.id, "audio_uploaded", bookingId, { program: title(r.b) });
-  revalidatePath(`/me/bookings/${bookingId}`);
-  revalidatePath(`/bookings/${bookingId}`);
+  await audit(by, "audio_uploaded", b.id, { program: title(b), ...(byTeam ? { by_team: true } : {}) });
+  revalidatePath(`/me/bookings/${b.id}`);
+  revalidatePath(`/bookings/${b.id}`);
   revalidatePath("/dashboard", "layout");
   return { ok: `Added ${fileName}.` };
+}
+
+// Training Excellence (te.audio) adds the session audio to any confirmed day once it has started, whoever the
+// trainer is and even after it was delivered.
+async function teamAudioDay(bookingId: string) {
+  const me = await requireAccess("te.audio");
+  const [b] = await loadBookings([bookingId]);
+  if (!b) return { me, error: "Training not found." } as const;
+  if (b.status !== "confirmed") return { me, error: "Audio can only be added to a confirmed training day." } as const;
+  if (b.date > todayISO()) return { me, error: "Audio can be added once the training day has come." } as const;
+  return { me, b } as const;
+}
+
+export async function createTeamAudioUpload(bookingId: string, fileName: string) {
+  const r = await teamAudioDay(bookingId);
+  if ("error" in r) return { error: r.error };
+  const bad = checkAudioFile(fileName);
+  if (bad) return { error: bad };
+  const path = `${bookingId}/audio-${Date.now()}-${safeName(fileName)}`;
+  const { data, error } = await db().storage.from("materials").createSignedUploadUrl(path);
+  if (error) return { error: error.message };
+  return { path, token: data.token };
+}
+
+export async function recordTeamAudioFile(bookingId: string, path: string, fileName: string, size: number) {
+  const r = await teamAudioDay(bookingId);
+  if ("error" in r) return { error: r.error };
+  return saveAudio(r.me.id, r.b, path, fileName, size, true);
 }
 
 // The trainer marks a day as delivered with the delivery report (attendance, topics, engagement, challenges,

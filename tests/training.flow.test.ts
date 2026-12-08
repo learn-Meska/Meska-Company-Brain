@@ -63,7 +63,7 @@ vi.mock("@/lib/notify", async (importOriginal) => {
   };
 });
 
-const { assignTrainer, cancelBooking, cancelTraining, createAudioUpload, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, reopenTraining, respondBooking, setSupport, submitBrief } = await import("@/app/(app)/bookings/actions");
+const { assignTrainer, cancelBooking, cancelTraining, createAudioUpload, createTeamAudioUpload, recordTeamAudioFile, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, reopenTraining, respondBooking, setSupport, submitBrief } = await import("@/app/(app)/bookings/actions");
 const { requestChange, resolveChangeRequest, withdrawChangeRequest } = await import("@/app/(app)/bookings/change-actions");
 const { saveParticipants } = await import("@/app/(app)/bookings/deal-actions");
 
@@ -570,6 +570,39 @@ describe("marking a day as delivered", () => {
     h.me = { ...h.me, trainer_id: TRAINER };
     h.fake.tables.bookings = [day(TODAY_DAY, 1)];
     expect(await createAudioUpload(TODAY_DAY, "session.mp3")).toEqual({ error: expect.stringMatching(/once the training day/) });
+  });
+});
+
+describe("Training Excellence adds the session audio", () => {
+  const DAY = "66666666-6666-4666-8666-666666666665";
+  const add = async (name = "session.mp3") => {
+    const u = (await createTeamAudioUpload(DAY, name)) as { path: string; error?: string };
+    return u.error ? u : recordTeamAudioFile(DAY, u.path, name, 1000);
+  };
+  beforeEach(() => {
+    h.me = { id: "te-1", role: "approver", real_role: "approver", full_name: "TE Admin", trainer_id: null, team_admin_of: ["approver"], permissions: [] } as typeof h.me;
+  });
+  it("to any trainer's day, even after it was delivered, and logs it", async () => {
+    h.fake.tables.bookings = [day(DAY, 1, { date: PAST, finished_at: "2001-01-10T18:00:00Z", trainer_id: "someone-else" })];
+    expect(await add()).toEqual({ ok: "Added session.mp3." });
+    expect(h.fake.tables.booking_materials).toContainEqual(expect.objectContaining({ booking_id: DAY, kind: "brief", uploaded_by: "te-1", file_path: expect.stringMatching(new RegExp(`^${DAY}/audio-`)) }));
+    expect(h.audits).toEqual(["audio_uploaded"]);
+  });
+  it("only audio files, only confirmed days that have come", async () => {
+    h.fake.tables.bookings = [day(DAY, 1, { date: PAST })];
+    expect(await add("notes.pdf")).toEqual({ error: expect.stringMatching(/MP3/) });
+    expect(await recordTeamAudioFile(DAY, `${NEXT_DAY}/audio-1-session.mp3`, "session.mp3", 1)).toEqual({ error: "Invalid upload." });
+    h.fake.tables.bookings = [day(DAY, 1)];
+    expect(await add()).toEqual({ error: expect.stringMatching(/once the training day/) });
+    h.fake.tables.bookings = [day(DAY, 1, { date: PAST, status: "cancelled" })];
+    expect(await add()).toEqual({ error: expect.stringMatching(/confirmed/) });
+  });
+  it("is a Training Excellence access: other portals can't", async () => {
+    h.fake.tables.bookings = [day(DAY, 1, { date: PAST })];
+    for (const role of ["growth", "content"]) {
+      h.me = { ...h.me, role } as typeof h.me;
+      await expect(add()).rejects.toThrow(/REDIRECT/);
+    }
   });
 });
 
