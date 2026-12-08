@@ -73,6 +73,9 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
         .map((t) => ({ id: t.id, full_name: t.full_name, note: statuses!.days[0].status[t.id] === "free" ? "available" : "availability not added" })),
     };
   };
+  // In the Edit training box when it's shown and editable; on its own otherwise.
+  const supportInEdit = canPickSupport && showEdit && canChange;
+  const support = (embedded: boolean) => <SupportCard bookingId={b.id} past={supportIsPast(b)} embedded={embedded} roles={{ cofacilitator: supportRole("cofacilitator"), shadower: supportRole("shadower") }} />;
   const showReason = me.role === "admin";
   return (
     <div className="space-y-5">
@@ -92,7 +95,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
       {me.role === "admin" && me.real_role === "admin" && canReopen(b) && <ReopenTraining id={b.id} days={[{ id: b.id, label: `Day ${b.day_number} · ${fmtDateShort(b.date)}` }]} />}
       {b.deal_id && <DealCard dealId={b.deal_id} bookingId={b.id} showValue={can(me, "te.deal_value") || can(me, "growth.deal_value")} canEditParticipants={can(me, "te.edit") || can(me, "growth.new_deal")} />}
 
-      {canPickSupport && <SupportCard bookingId={b.id} past={supportIsPast(b)} roles={{ cofacilitator: supportRole("cofacilitator"), shadower: supportRole("shadower") }} />}
+      {canPickSupport && !supportInEdit && support(false)}
 
       <ChangeRequestSection bookingId={b.id} data={changes} viewer={viewer} canChangeItself={canChange || canCancel} />
 
@@ -148,6 +151,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
               pickTrainer={can(me, "te.edit")}
               canViewProfiles={can(me, "te.trainers") || can(me, "te.find") || can(me, "te.assign")}
             />
+            {supportInEdit && support(true)}
             </>
             )}
           </section>

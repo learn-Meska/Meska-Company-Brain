@@ -11,15 +11,15 @@ const Options = ({ list }: { list: SupportOption[] }) =>
   ));
 
 // Training Excellence (te.assign): choose, change or remove the optional co-facilitator of one day, and add or
-// remove its shadowers.
-export function SupportCard({ bookingId, roles, past = false }: { bookingId: string; roles: Record<SupportRole, Role>; past?: boolean }) {
+// remove its shadowers. `embedded` shows it inside the Edit training box instead of as its own card.
+export function SupportCard({ bookingId, roles, past = false, embedded = false }: { bookingId: string; roles: Record<SupportRole, Role>; past?: boolean; embedded?: boolean }) {
   const co = roles.cofacilitator;
   const coNow = co.current[0] ?? null;
   const coList = coNow && !co.options.some((o) => o.id === coNow.id) ? [{ id: coNow.id, full_name: coNow.name, note: "" }, ...co.options] : co.options;
   const sh = roles.shadower;
   return (
-    <section className="card">
-      <h2 className="h2 mb-1">Co-facilitator and shadowers</h2>
+    <section className={embedded ? "mt-5 border-t border-line pt-4" : "card"} id="support">
+      {embedded ? <h3 className="mb-1 font-semibold text-ds-heading">Co-facilitator and shadowers</h3> : <h2 className="h2 mb-1">Co-facilitator and shadowers</h2>}
       <p className="mb-3 text-xs text-muted">
         {past
           ? "This day already happened. Changes here only update the record (calendar, trainer profiles, shadowing count). Nobody is emailed."
