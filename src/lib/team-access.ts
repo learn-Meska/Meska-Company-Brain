@@ -20,6 +20,7 @@ export const ACCESS: Record<Team, AccessDef[]> = {
     { key: "te.assign", label: "Assign trainers", hint: "Request trainings, assign and reassign trainers" },
     { key: "te.edit", label: "Edit trainings", hint: "Change dates, times, location and client contact" },
     { key: "te.cancel", label: "Cancel trainings", hint: "Cancel one day or a whole training" },
+    { key: "te.audio", label: "Upload session audio", hint: "Add audio recordings to any confirmed training day once it has started, even after it's delivered" },
     { key: "te.find", label: "Find a trainer & calendar", hint: "Search free trainers and see the calendar" },
     { key: "te.trainers", label: "Manage trainer profiles", hint: "Create and edit profiles, scores, photo/CV, invite trainers" },
     { key: "te.compensation", label: "Compensation", hint: "Add, edit and delete compensation lines" },

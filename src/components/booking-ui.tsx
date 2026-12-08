@@ -3,7 +3,8 @@
 import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { createMaterialUpload, materialLink, proposalLink, recordMaterial, respondBooking } from "@/app/(app)/bookings/actions";
+import { createMaterialUpload, createTeamAudioUpload, materialLink, proposalLink, recordMaterial, recordTeamAudioFile, respondBooking } from "@/app/(app)/bookings/actions";
+import { AUDIO_MAX_BYTES, checkAudioFile } from "@/lib/files";
 import { contentLink } from "@/app/(app)/content/actions";
 import { DownloadIcon, EyeIcon } from "@/components/icons";
 
@@ -97,6 +98,57 @@ export function MaterialUploader({ bookingId }: { bookingId: string }) {
       <label className="btn-ghost cursor-pointer">
         {busy ? "Uploading…" : "+ Upload material"}
         <input ref={input} type="file" multiple className="hidden" disabled={busy} onChange={(e) => upload(e.target.files)} />
+      </label>
+      <Msg m={m} />
+    </div>
+  );
+}
+
+// Training Excellence adds the session audio to a day (any trainer's, even after it was delivered).
+export function TeamAudioUploader({ bookingId }: { bookingId: string }) {
+  const router = useRouter();
+  const input = useRef<HTMLInputElement>(null);
+  const [m, setM] = useState<{ error?: string; ok?: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function upload(files: FileList | null) {
+    if (!files?.length) return;
+    setBusy(true);
+    setM(null);
+    const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!);
+    try {
+      for (const file of Array.from(files)) {
+        const bad = checkAudioFile(file.name) ?? (file.size > AUDIO_MAX_BYTES ? `${file.name}: the audio must be under 500 MB. Compress it or split it into parts.` : null);
+        if (bad) {
+          setM({ error: bad });
+          break;
+        }
+        const u = await createTeamAudioUpload(bookingId, file.name);
+        if ("error" in u && u.error) {
+          setM({ error: u.error });
+          break;
+        }
+        const { path, token } = u as { path: string; token: string };
+        const { error } = await sb.storage.from("materials").uploadToSignedUrl(path, token, file);
+        if (error) {
+          setM({ error: `${file.name}: ${error.message}` });
+          break;
+        }
+        const r = await recordTeamAudioFile(bookingId, path, file.name, file.size);
+        setM(r);
+        if (r.error) break;
+      }
+    } catch {
+      setM(OFFLINE);
+    }
+    setBusy(false);
+    if (input.current) input.current.value = "";
+    router.refresh();
+  }
+  return (
+    <div>
+      <label className="btn-ghost btn-sm cursor-pointer">
+        {busy ? "Uploading…" : "+ Upload audio"}
+        <input ref={input} type="file" accept=".mp3,.m4a,.wav,audio/*" multiple className="hidden" disabled={busy} onChange={(e) => upload(e.target.files)} />
       </label>
       <Msg m={m} />
     </div>

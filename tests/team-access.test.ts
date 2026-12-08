@@ -298,3 +298,14 @@ describe("Follow every training (growth.oversee)", () => {
     expect(followsEverything({ roles: ["content"], permissions: ["growth.oversee"] })).toBe(false);
   });
 });
+
+describe("Upload session audio", () => {
+  it("a Training Excellence portal admin has it; a member only when ticked", async () => {
+    const { hasAccess } = await import("@/lib/team-access");
+    const base = { id: "u", role: "approver", real_role: "approver", team_leader_of: [] as string[] };
+    expect(hasAccess({ ...base, team_admin_of: ["approver"], permissions: [] }, "te.audio")).toBe(true);
+    expect(hasAccess({ ...base, team_admin_of: [], permissions: ["te.assign"] }, "te.audio")).toBe(false);
+    expect(hasAccess({ ...base, team_admin_of: [], permissions: ["te.audio"] }, "te.audio")).toBe(true);
+    expect(hasAccess({ ...base, role: "growth", real_role: "growth", team_admin_of: ["growth"], permissions: [] }, "te.audio")).toBe(false);
+  });
+});

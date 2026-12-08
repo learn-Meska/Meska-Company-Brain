@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { DownloadButton, MaterialUploader } from "@/components/booking-ui";
+import { DownloadButton, MaterialUploader, TeamAudioUploader } from "@/components/booking-ui";
 import { DeliveryDialog } from "@/components/delivery-dialog";
 import { FeedbackDialog } from "@/components/feedback-dialog";
 import { FeedbackShare } from "@/components/feedback-share";
@@ -51,7 +51,8 @@ function FileRow({ children, meta }: { children: ReactNode; meta?: string }) {
 }
 
 // One training day, for the assigned trainer (trainerView) or the Meska team.
-export async function Ticket({ b, canUpload, trainerView = false }: { b: BookingRow; canUpload: boolean; trainerView?: boolean }) {
+// canUploadAudio: Training Excellence may add the session audio (see createTeamAudioUpload).
+export async function Ticket({ b, canUpload, canUploadAudio = false, trainerView = false }: { b: BookingRow; canUpload: boolean; canUploadAudio?: boolean; trainerView?: boolean }) {
   const [{ data: mats }, { data: skills }, deal] = await Promise.all([
     db().from("booking_materials").select("*").eq("booking_id", b.id).order("created_at"),
     b.skill_ids.length ? db().from("skills").select("name").in("id", b.skill_ids) : Promise.resolve({ data: [] }),
@@ -82,6 +83,7 @@ export async function Ticket({ b, canUpload, trainerView = false }: { b: Booking
   const feedbackUrl = `${siteUrl()}/f/${b.feedback_token}`;
   const closeLabel = win.closes.toLocaleString("en-GB", { timeZone: "Africa/Cairo", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const active = ["awaiting_trainer", "confirmed"].includes(b.status);
+  const teamAudio = !trainerView && canUploadAudio && b.status === "confirmed" && b.date <= cairoToday;
   const days = deal?.days.length ? deal.days : [{ id: b.id, day_number: b.day_number, date: b.date, start_time: b.start_time, end_time: b.end_time, location: b.location, trainer_id: b.trainer_id }];
   const isLink = !!b.location && /^https?:\/\//.test(b.location);
 
@@ -270,7 +272,18 @@ export async function Ticket({ b, canUpload, trainerView = false }: { b: Booking
 
           {/* Delivery report */}
           {(trainerView ? delivery !== "none" : b.status === "confirmed") && (
-            <Panel icon={<CheckIcon size={16} />} title="Delivery report" action={b.finished_at ? <span className="badge bg-good-bg text-good">Delivered</span> : undefined}>
+            <Panel
+              icon={<CheckIcon size={16} />}
+              title="Delivery report"
+              action={
+                b.finished_at || teamAudio ? (
+                  <div className="flex flex-wrap items-start gap-2">
+                    {b.finished_at && <span className="badge bg-good-bg text-good">Delivered</span>}
+                    {teamAudio && <TeamAudioUploader bookingId={b.id} />}
+                  </div>
+                ) : undefined
+              }
+            >
               {b.finished_at || b.brief || reopened || briefFiles.length > 0 ? (
                 <DeliveryReportCard
                   report={b.delivery_report}
