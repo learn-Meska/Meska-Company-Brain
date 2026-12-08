@@ -94,6 +94,9 @@ Env vars are listed in `.env.example`. `.env.local` is gitignored, and productio
 - `/api/cron/feedback` runs hourly from Supabase pg_cron. It emails each trainer their feedback summary once the form closes.
 - `/api/cron/feedback-reports` runs every 5 minutes from Supabase pg_cron (`sendFeedbackReports()`, see Feedback dashboard).
 - `/api/cron/finance-sheet` is read every 5 minutes by the Apps Script project for the Operations finance sheet (`scripts/finance-sheet.gs`, rules in `src/lib/finance-sheet.ts`): one row per B2B deal and month. It has its own key (SHA-256 in `settings.finance_sheet.key_sha256`) and only reads.
+- `/api/cron/transcripts-report` (POST) is called by the local Whisper job (`transcripts-job/job.py report`) after the daily 5 PM run. It emails the English transcripts report (`src/lib/transcripts-report.ts`) for the days transcribed in the last 20 hours (`transcript_uploaded` audit rows) to `settings.transcripts_report.emails`; `?dry=1` returns it without sending.
+
+**Transcripts (`/transcripts`, `te.dashboard`).** Every confirmed training day up to today by month, client and week, with its transcript PDF (`/transcripts/[id]` redirects to a 5-minute signed URL; `isTranscriptPath` in `src/lib/files.ts`), "Transcribing at 5 PM" when audio is waiting, or "No audio file attached".
 
 **Files.** Uploads go straight from the browser to Supabase Storage through one-time signed upload URLs (`create*Upload` → `record*`/`save*` server actions), so they skip Vercel's body-size limit. The trainer bio PDF (`/trainers/[id]/bio`, built with `@react-pdf/renderer`) reads its fonts from `src/fonts` at runtime, which `next.config.ts` traces into the build.
 

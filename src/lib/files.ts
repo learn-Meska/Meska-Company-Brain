@@ -13,6 +13,9 @@ export function checkFile(fileName: string) {
 // (the table only allows material and brief) and told apart by the audio- prefix of its stored name.
 export const AUDIO_MAX_BYTES = 500 * 1024 * 1024; // the size limit of the materials bucket
 export const isAudioPath = (path: string) => /\/audio-[^/]+$/.test(path);
+// The session transcript PDF the daily transcripts job uploads for a training day, also a "brief" material:
+// <booking>/brief-<ms>-transcript-<booking>.pdf
+export const isTranscriptPath = (path: string) => /\/brief-\d+-transcript-[^/]+\.pdf$/.test(path);
 export function checkAudioFile(fileName: string) {
   return typeof fileName === "string" && /\.(mp3|m4a|wav)$/i.test(fileName.trim()) ? null : "The audio must be an MP3, M4A or WAV file.";
 }
