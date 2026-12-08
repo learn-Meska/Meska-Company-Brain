@@ -8,8 +8,11 @@ a transcript, the day's PDF is rebuilt with every part and the earlier PDF is re
 
 It runs every morning as a Claude Code cloud scheduled task. The task's environment needs:
 
-- `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`) and `SUPABASE_SECRET_KEY`
-- `ELEVENLABS_API_KEY` (a key with Speech to Text access)
+- environment variable `SUPABASE_URL`
+- network secrets (the proxy adds them, the session never sees the keys): for the Supabase host, headers
+  `Authorization: Bearer <secret key>` and `apikey: <secret key>`; for `api.elevenlabs.io`, header `xi-api-key`.
+  (Alternatively the env vars `SUPABASE_SECRET_KEY` and `ELEVENLABS_API_KEY`.)
+- network access to the Supabase host, api.elevenlabs.io, github.com and the Playwright download hosts
 - setup: `pip install playwright && python -m playwright install --with-deps chromium && sudo apt-get install -y fonts-noto-core`
 
 Commands (run in this folder):
