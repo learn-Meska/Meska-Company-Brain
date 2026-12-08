@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Daily transcription of training-session audio with ElevenLabs Scribe: one PDF per training day. See README.md.
 
-Runs in a Claude Code cloud task (keys from the environment: SUPABASE_URL or NEXT_PUBLIC_SUPABASE_URL,
-SUPABASE_SECRET_KEY, ELEVENLABS_API_KEY) or on a Mac (keys from ../meska-trainers/.env.local and
+Runs in a Claude Code cloud task (SUPABASE_URL from the environment; the Supabase and ElevenLabs keys are either
+network secrets the cloud proxy adds to each request, or SUPABASE_SECRET_KEY / ELEVENLABS_API_KEY) or on a Mac (keys from ../meska-trainers/.env.local and
 ~/.config/meska/elevenlabs.key). Each recording's transcript is kept in storage (materials/_transcripts-cache/),
 so a day can be rebuilt when a recording is added without sending the old ones to ElevenLabs again.
 
@@ -27,8 +27,8 @@ UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 def settings():
     url = os.environ.get("SUPABASE_URL") or os.environ.get("NEXT_PUBLIC_SUPABASE_URL")
-    if url and os.environ.get("SUPABASE_SECRET_KEY"):
-        return url.rstrip("/"), os.environ["SUPABASE_SECRET_KEY"]
+    if url:  # cloud: key from the environment, or None when the proxy adds it as a network secret
+        return url.rstrip("/"), os.environ.get("SUPABASE_SECRET_KEY")
     vals = {}
     for line in ENV.read_text().splitlines():
         if "=" in line and not line.lstrip().startswith("#"):
@@ -41,7 +41,7 @@ URL, KEY = settings()
 
 
 def call(method, path, body=None, headers=None, raw=False):
-    h = {"apikey": KEY, "Authorization": f"Bearer {KEY}"}
+    h = {"apikey": KEY, "Authorization": f"Bearer {KEY}"} if KEY else {}
     h.update(headers or {})
     data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
     if data is not None and "Content-Type" not in h:
@@ -112,7 +112,7 @@ def booking_meta(booking_id):
 
 def scribe(path):
     """Send one audio file to ElevenLabs Scribe v2 (Arabic, speakers separated) and return its JSON."""
-    key = os.environ.get("ELEVENLABS_API_KEY") or ELEVEN_KEY.read_text().strip()
+    key = os.environ.get("ELEVENLABS_API_KEY") or (ELEVEN_KEY.read_text().strip() if ELEVEN_KEY.exists() else None)
     boundary = uuid.uuid4().hex
     body = b""
     for k, v in {"model_id": "scribe_v2", "language_code": "ara", "diarize": "true", "tag_audio_events": "false"}.items():
@@ -120,7 +120,7 @@ def scribe(path):
     body += f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{path.name}"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode()
     body += path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
     req = urllib.request.Request("https://api.elevenlabs.io/v1/speech-to-text", data=body, method="POST",
-                                 headers={"xi-api-key": key, "Content-Type": f"multipart/form-data; boundary={boundary}"})
+                                 headers={**({"xi-api-key": key} if key else {}), "Content-Type": f"multipart/form-data; boundary={boundary}"})
     try:
         with urllib.request.urlopen(req, timeout=3600) as r:
             return json.loads(r.read())
