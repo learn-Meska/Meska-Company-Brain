@@ -43,3 +43,7 @@ next-env.d.ts
 
 # one-off local scripts
 scripts/.*.tmp.mjs
+
+# transcripts job working files
+scripts/transcripts/work/
+scripts/transcripts/done/
