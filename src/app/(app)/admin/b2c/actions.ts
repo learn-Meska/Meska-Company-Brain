@@ -1,14 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth";
+import { requireAccess, requireRole } from "@/lib/auth";
 import { db, fetchAll } from "@/lib/supabase";
 import { audit } from "@/lib/notify";
-import { B2C_STATUS, b2cConfirmState, checkB2CSheet, nameKey, readB2CCohort, sessionKey, type B2CCohortRow, type B2CPrevious, type B2CRow } from "@/lib/b2c";
+import { B2C_STATUS, b2cConfirmState, checkB2CSheet, nameKey, parseB2CCohortSheet, readB2CCohort, sessionKey, type B2CCohortFile, type B2CCohortRow, type B2CPrevious, type B2CRow } from "@/lib/b2c";
 import { isUuid } from "@/lib/format";
 import { askB2CTrainers } from "@/lib/b2c-confirm";
 import { todayISO } from "@/lib/format";
-import { readB2CWorkbook } from "@/lib/b2c-xlsx";
+import { readB2CCohortWorkbook, readB2CWorkbook } from "@/lib/b2c-xlsx";
 
 const MAX_BYTES = 4 * 1024 * 1024;
 
@@ -56,7 +56,7 @@ async function existing(rows: B2CRow[]): Promise<Map<string, B2CPrevious>> {
 
 // Step 1: checks the file matches the template and every row is valid, and shows what the upload will do.
 export async function checkB2CFile(fd: FormData): Promise<B2CCheckResult> {
-  await requireRole("admin");
+  await requireAccess("te.b2c");
   const read = await readUpload(fd);
   if ("error" in read) return { error: read.error };
   const { rows, errors } = read;
@@ -89,7 +89,7 @@ export async function checkB2CFile(fd: FormData): Promise<B2CCheckResult> {
 
 // Step 2: saves every row of a valid file. A session already uploaded (same Program, Cohort and Day #) is updated.
 export async function importB2CFile(fd: FormData): Promise<B2CCheckResult> {
-  const me = await requireRole("admin");
+  const me = await requireAccess("te.b2c");
   const read = await readUpload(fd);
   if ("error" in read) return { error: read.error };
   if (read.errors.length) return { error: `The file has ${read.errors.length} problem${read.errors.length > 1 ? "s" : ""}. Check it again and fix them before uploading.` };
@@ -161,7 +161,7 @@ export async function removeB2CCohort(fd: FormData): Promise<{ error?: string; o
 // Creates one session straight from the form on /admin/b2c (no sheet). Program + Cohort + Day # must be new.
 // A trainer of an upcoming session is emailed to confirm; a past one is put on record as confirmed.
 export async function createB2CCohort(fd: FormData): Promise<{ error?: string; ok?: string }> {
-  const me = await requireRole("admin");
+  const me = await requireAccess("te.b2c");
   let rows: B2CCohortRow[];
   try {
     const raw = JSON.parse(String(fd.get("sessions") ?? "[]"));
@@ -214,4 +214,20 @@ export async function createB2CCohort(fd: FormData): Promise<{ error?: string; o
   revalidatePath("/me/calendar");
   const open = sessions.filter((r) => !r.trainer).length;
   return { ok: `Created ${program} ${cohort}: ${sessions.length} sessions (Day ${days[0]}–${days[days.length - 1]}). They're on the calendar now${upcoming ? ", and their trainers were emailed to confirm" : ""}${open ? `; ${open} still need${open === 1 ? "s" : ""} a trainer` : ""}.` };
+}
+
+// Reads a filled B2C Cohort template into the Create a cohort form (nothing is saved here): the person checks the
+// sessions in the form and presses Create cohort, which runs the same checks as a cohort typed by hand.
+export async function readB2CCohortFile(fd: FormData): Promise<{ error?: string; errors?: string[]; cohort?: B2CCohortFile }> {
+  await requireAccess("te.b2c");
+  const file = fd.get("file");
+  if (!(file instanceof File) || !file.size) return { error: "Choose the filled B2C Cohort template (.xlsx) first." };
+  if (!/\.xlsx$/i.test(file.name)) return { error: "Upload the cohort template as an Excel .xlsx file." };
+  if (file.size > MAX_BYTES) return { error: "That file is over 4 MB." };
+  const sheet = await readB2CCohortWorkbook(await file.arrayBuffer());
+  if (!sheet) return { error: "Couldn't read that file. Save it as an Excel .xlsx and try again." };
+  const { data: active } = await db().from("trainers").select("id, full_name").eq("active", true);
+  const read = parseB2CCohortSheet(sheet, (active ?? []) as { id: string; full_name: string }[]);
+  if ("errors" in read) return { errors: read.errors };
+  return { cohort: read };
 }

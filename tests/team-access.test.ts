@@ -314,7 +314,7 @@ describe("Upload session audio", () => {
 
 describe("Operations Coordinator (a role of its own)", () => {
   const ops = { id: "ops", role: "operations", real_role: "operations", team_admin_of: [], permissions: [] };
-  it("has exactly its five accesses, nothing else and no emails", () => {
+  it("has exactly its accesses (Add B2C data included), nothing else and no emails", () => {
     for (const k of OPERATIONS_ACCESS) expect(hasAccess(ops, k)).toBe(true);
     for (const k of ["te.assign", "te.edit", "te.cancel", "te.trainers", "te.compensation", "te.settings", "te.deal_value", "te.emails", "growth.new_deal", "content.view"]) expect(hasAccess(ops, k)).toBe(false);
     expect(getsEmails(ops, "operations")).toBe(false);
@@ -324,6 +324,12 @@ describe("Operations Coordinator (a role of its own)", () => {
   });
   it("counts only in its own view", () => {
     expect(hasAccess({ ...ops, role: "growth", real_role: "operations" }, "te.dashboard")).toBe(false);
+  });
+  it("Add B2C data: operations and company admins, Training Excellence only where ticked", () => {
+    expect(hasAccess(ops, "te.b2c")).toBe(true);
+    expect(hasAccess({ id: "a", role: "admin", real_role: "admin", team_admin_of: [], permissions: [] }, "te.b2c")).toBe(true);
+    expect(hasAccess({ id: "p", role: "approver", real_role: "approver", team_admin_of: ["approver"], permissions: [] }, "te.b2c")).toBe(false);
+    expect(hasAccess({ id: "m", role: "approver", real_role: "approver", team_admin_of: [], permissions: ["te.b2c"] }, "te.b2c")).toBe(true);
   });
   it("is added like company admin: no levels, ticks or leader, other categories kept", () => {
     expect(applyCategory({ roles: ["growth"], permissions: ["growth.new_deal"] }, "operations", ["te.assign"], "member", "lead")).toEqual({ roles: ["growth", "operations"], team_admin_of: [], team_leader_of: [], reports_to: {}, permissions: ["growth.new_deal"] });
