@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { fmtTime, isMonth, todayISO } from "@/lib/format";
 import type { BookingRow } from "@/lib/notify";
 import { MonthPicker } from "@/components/calendar-filters";
-import { b2cNote, B2C_STATUS, type B2CStatus } from "@/lib/b2c";
+import { b2cNote, type B2CStatus } from "@/lib/b2c";
 import { SUPPORT, SUPPORT_ROLES, supportIds } from "@/lib/phase";
 import { FeedbackShare } from "@/components/feedback-share";
 import { offersB2CQr } from "@/lib/b2c-feedback";
@@ -20,11 +20,12 @@ export type B2CCard = {
   end_time: string;
   location: string | null;
   trainer_name: string | null;
+  trainer_id: string | null;
   status: B2CStatus;
   delivered: boolean;
   format: string;
 };
-export const B2C_CARD_SELECT = "id, feedback_token, program, cohort, session, date, start_time, end_time, location, trainer_name, status, delivered, format";
+export const B2C_CARD_SELECT = "id, feedback_token, program, cohort, session, date, start_time, end_time, location, trainer_name, trainer_id, status, delivered, format";
 
 export const NOTE: Record<string, string> = {
   needs_trainer: "bg-[#FDE2EC] border-[#F4A9C4]",
@@ -85,6 +86,7 @@ export function MonthCalendar({
   notice,
   sessions = [],
   b2cQr = false,
+  sessionHref,
   siteUrl,
   people,
   helping,
@@ -106,8 +108,10 @@ export function MonthCalendar({
   tag?: (b: BookingRow) => string | undefined;
   // a line above the board, e.g. why a filter shows nothing
   notice?: ReactNode;
-  // B2C sessions on the board (not linked to a booking page)
+  // B2C sessions on the board
   sessions?: B2CCard[];
+  // where a B2C card opens (its ticket); null when this viewer can only look at it
+  sessionHref?: (x: B2CCard) => string | null;
   // show the feedback QR download on upcoming confirmed B2C sessions (booking team, or the trainer's own calendar)
   b2cQr?: boolean;
   // the site's address, for the feedback link on those cards
@@ -191,10 +195,12 @@ export function MonthCalendar({
                       <div className="truncate"><b>Location:</b> {b.location ?? ""}</div>
                     </CardShell>
                   ))}
-                  {b2c.map((x) => (
-                    <div
+                  {b2c.map((x) => {
+                    const open = sessionHref?.(x) ?? null;
+                    return (
+                    <CardShell
                       key={x.id}
-                      title={`B2C · ${x.program} ${x.cohort} · ${B2C_STATUS[x.status]}${x.delivered ? " · delivered" : ""}`}
+                      href={open}
                       className={`block rounded-sm border px-1.5 py-1 text-center text-[10.5px] leading-tight shadow-[1px_2px_3px_rgba(0,0,0,.12)] ${NOTE[b2cNote(x)] ?? NOTE.confirmed}`}
                     >
                       <div className="mb-0.5"><span className="rounded-full bg-[#7C3AED] px-1.5 py-px text-[9px] font-bold tracking-wide text-white">B2C</span></div>
@@ -205,9 +211,11 @@ export function MonthCalendar({
                       {showTrainer && <div><b>Trainer:</b> {x.trainer_name ?? <i>needs a trainer</i>}</div>}
                       <div><b>Time:</b> {fmtTime(x.start_time)} - {fmtTime(x.end_time)}</div>
                       <div className="truncate"><b>Location:</b> {x.location ?? (x.format === "online" ? "Online" : "")}</div>
-                      {b2cQr && offersB2CQr(x, today) && siteUrl && <div className="mt-1"><FeedbackShare size="sm" url={`${siteUrl}/f/${x.feedback_token}`} qrHref={`/b2c/${x.id}/qr`} /></div>}
-                    </div>
-                  ))}
+                      {/* a card that opens its ticket has the QR code there (a link can't hold another link) */}
+                      {!open && b2cQr && offersB2CQr(x, today) && siteUrl && <div className="mt-1"><FeedbackShare size="sm" url={`${siteUrl}/f/${x.feedback_token}`} qrHref={`/b2c/${x.id}/qr`} /></div>}
+                    </CardShell>
+                    );
+                  })}
                 </div>
               </div>
             );

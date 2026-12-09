@@ -4,6 +4,7 @@ import { ParamSelect } from "@/components/calendar-filters";
 import { redirect } from "next/navigation";
 import { can, requireUser } from "@/lib/auth";
 import { db } from "@/lib/supabase";
+import { b2cHref } from "@/lib/b2c-ticket";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 import { isUuid, todayISO } from "@/lib/format";
 import { supportFilter } from "@/lib/support";
@@ -78,6 +79,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       path="/calendar"
       params={params}
       people={new Map(trainerOptions.map((t) => [t.id, t.full_name]))}
+      sessionHref={(x) => b2cHref(me, x)}
       sessions={sessions}
       siteUrl={siteUrl()}
       b2cQr={can(me, "te.dashboard")}
