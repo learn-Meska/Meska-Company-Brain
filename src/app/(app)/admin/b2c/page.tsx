@@ -1,13 +1,14 @@
 import { PageHeader } from "@/components/page-header";
 import { Form, Submit } from "@/components/form";
 import { B2CUploader } from "@/components/b2c-uploader";
+import { B2CCreateForm } from "@/components/b2c-create-form";
 import { requireRole } from "@/lib/auth";
 import { db, fetchAll } from "@/lib/supabase";
 import { fmtDate } from "@/lib/format";
-import { B2C_COLUMNS, B2C_SHEET, B2C_STATUS, type B2CStatus } from "@/lib/b2c";
+import { B2C_COLUMNS, B2C_LINK_COLUMN, B2C_SHEET, B2C_STATUS, type B2CStatus } from "@/lib/b2c";
 import { removeB2CCohort } from "./actions";
 
-type S = { program: string; cohort: string; date: string; status: B2CStatus; delivered: boolean; trainer_id: string | null; trainer_name: string | null };
+type S = { program: string; cohort: string; day_number: number; date: string; status: B2CStatus; delivered: boolean; trainer_id: string | null; trainer_name: string | null };
 
 const short = (d: string) => fmtDate(d, { day: "numeric", month: "short", year: "numeric" });
 
@@ -24,11 +25,18 @@ const GUIDE: [string, string][] = [
   ["Trainer", "Trainer's name as on their profile (linked when it matches)"],
   ["Status", Object.values(B2C_STATUS).join(", ")],
   ["Delivered", "Yes or No (Yes only for Confirmed)"],
+  [B2C_LINK_COLUMN, "Optional column N: the session's Zoom link (https://…). Empty keeps a link added in the app"],
 ];
 
 export default async function B2CPage() {
   await requireRole("admin");
-  const { data } = await fetchAll<S>((from, to) => db().from("b2c_sessions").select("program, cohort, date, status, delivered, trainer_id, trainer_name").order("id").range(from, to));
+  const { data } = await fetchAll<S>((from, to) => db().from("b2c_sessions").select("program, cohort, day_number, date, status, delivered, trainer_id, trainer_name").order("id").range(from, to));
+  const { data: active } = await db().from("trainers").select("id, full_name").eq("active", true).order("full_name");
+  const lastDay = new Map<string, { program: string; cohort: string; lastDay: number }>();
+  for (const s of data) {
+    const k = `${s.program}|${s.cohort}`;
+    lastDay.set(k, { program: s.program, cohort: s.cohort, lastDay: Math.max(lastDay.get(k)?.lastDay ?? 0, s.day_number) });
+  }
   const cohorts = new Map<string, { program: string; cohort: string; sessions: number; first: string; last: string; delivered: number; needs: number; unlinked: number }>();
   for (const s of data) {
     const k = `${s.program}|${s.cohort}`;
@@ -47,13 +55,20 @@ export default async function B2CPage() {
       <PageHeader
         kicker="B2C"
         title={<>Add B2C data</>}
-        lead={<>Upload the {B2C_SHEET} Excel sheet. The file is checked against the template first; after you upload it, every session shows on the calendar as a B2C training. Uploading the sheet again updates the sessions already there.</>}
+        lead={<>Create a session here, or upload the {B2C_SHEET} Excel sheet for many at once. The file is checked against the template first; after you upload it, every session shows on the calendar as a B2C training. Uploading the sheet again updates the sessions already there.</>}
       />
+      <section className="card space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-ds-heading">Create a session</h2>
+          <p className="text-sm text-muted">One session at a time, without a sheet. It shows on the calendar right away; a trainer you pick is emailed to confirm.</p>
+        </div>
+        <B2CCreateForm trainers={(active ?? []) as { id: string; full_name: string }[]} cohorts={[...lastDay.values()]} />
+      </section>
       <section className="card space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-ds-heading">Upload sessions</h2>
-            <p className="text-sm text-muted">Sheet &quot;{B2C_SHEET}&quot;, columns A to M: {B2C_COLUMNS.join(", ")}. Other sheets (like Summary) are ignored.</p>
+            <p className="text-sm text-muted">Sheet &quot;{B2C_SHEET}&quot;, columns A to M: {B2C_COLUMNS.join(", ")}, and an optional {B2C_LINK_COLUMN} in N. Other sheets (like Summary) are ignored.</p>
           </div>
           <a href="/admin/b2c/template" className="btn-ghost btn-sm">Download empty template</a>
         </div>

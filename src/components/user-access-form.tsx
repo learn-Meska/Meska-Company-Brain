@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Form, Submit, type ActionResult } from "@/components/form";
 import { AwardIcon, CheckIcon, PenIcon, ShieldIcon, TrendIcon } from "@/components/icons";
-import { ACCESS, type Level, type Team } from "@/lib/team-access";
+import { ACCESS, ACCESS_PRESETS, type Level, type Team } from "@/lib/team-access";
 
 const LEVEL_CHOICES: { value: Level; label: string; blurb: string }[] = [
   { value: "admin", label: "Portal admin", blurb: "Every access, creates accounts, sees every deal" },
@@ -197,6 +197,26 @@ export function UserAccessForm({
                     ))}
                   </select>
                   <p className="mt-1.5 text-xs text-ds-text">The team leaders and admins of this portal. That person sees this member&apos;s deals.</p>
+                </div>
+              )}
+
+              {!portalAdmin && category && (ACCESS_PRESETS[category as Team] ?? []).length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl bg-ds-subtle/60 px-4 py-3">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-ds-text">Ready-made role</span>
+                  {(ACCESS_PRESETS[category as Team] ?? []).map((r) => {
+                    const on = r.keys.length === picked.length && r.keys.every((k) => picked.includes(k));
+                    return (
+                      <button
+                        key={r.label}
+                        type="button"
+                        onClick={() => setPicked(r.keys)}
+                        className={`rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-ds-primary bg-ds-primary text-white" : "border-ds-border bg-white text-ds-heading hover:border-ds-primary/50"}`}
+                      >
+                        {r.label}
+                      </button>
+                    );
+                  })}
+                  <span className="text-xs text-ds-text">Ticks its accesses below; you can still change them.</span>
                 </div>
               )}
 

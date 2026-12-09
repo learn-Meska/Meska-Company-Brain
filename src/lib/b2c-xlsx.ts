@@ -1,6 +1,6 @@
 import "server-only";
 import ExcelJS from "exceljs";
-import { B2C_COLUMNS, B2C_SHEET, type Cell } from "./b2c";
+import { B2C_COLUMNS, B2C_LINK_COLUMN, B2C_SHEET, type Cell } from "./b2c";
 
 // Reads the uploaded workbook into rows of raw cells (A..M) from the "B2C Sessions" sheet
 // (or the first sheet when it was renamed). Returns null when the file isn't a readable .xlsx.
@@ -15,8 +15,8 @@ export async function readB2CWorkbook(data: ArrayBuffer): Promise<Cell[][] | nul
   if (!ws) return null;
   const out: Cell[][] = [];
   ws.eachRow({ includeEmpty: true }, (row, n) => {
-    // row.values is 1-based; keep one extra column so a stray column after M is noticed in the header
-    const values = (row.values as Cell[]).slice(1, B2C_COLUMNS.length + 2);
+    // row.values is 1-based; keep the optional Zoom link (N) and one more, so a stray column is noticed in the header
+    const values = (row.values as Cell[]).slice(1, B2C_COLUMNS.length + 3);
     out[n - 1] = values;
   });
   return Array.from(out, (r) => r ?? []);
@@ -40,8 +40,9 @@ export async function b2cTemplate(): Promise<ArrayBuffer> {
     { key: "trainer", width: 22 },
     { key: "status", width: 16 },
     { key: "delivered", width: 10 },
+    { key: "link", width: 34 },
   ];
-  const head = ws.addRow([...B2C_COLUMNS]);
+  const head = ws.addRow([...B2C_COLUMNS, B2C_LINK_COLUMN]);
   head.font = { bold: true, color: { argb: "FFFFFFFF" } };
   head.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0B1F4B" } };
   const list = (cells: string, values: string[]) => {

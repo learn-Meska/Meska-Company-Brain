@@ -33,8 +33,9 @@ export type B2CTicketRow = {
   trainer_comment: string | null;
   cofacilitator_id: string | null;
   shadower_ids: string[] | null;
+  meeting_link: string | null;
 };
-export const B2C_TICKET_SELECT = "id, program, cohort, format, day_number, session, date, start_time, end_time, location, trainer_name, trainer_id, status, delivered, feedback_token, trainer_comment, cofacilitator_id, shadower_ids";
+export const B2C_TICKET_SELECT = "id, program, cohort, format, day_number, session, date, start_time, end_time, location, trainer_name, trainer_id, status, delivered, feedback_token, trainer_comment, cofacilitator_id, shadower_ids, meeting_link";
 
 type FileRow = { id: string; kind: "content" | "audio"; file_name: string; size_bytes: number | null; created_at: string };
 const mb = (n: number | null) => (n ? `${Math.max(0.1, n / 1048576).toFixed(1)} MB` : "");
@@ -111,7 +112,9 @@ export async function B2CTicket({ s, trainerView = false, rights = { content: fa
         s.location || (online ? "Online" : <span className="text-ds-text">To be confirmed</span>)
       ),
     ],
-    ["Format", online ? "Online" : "Offline"],
+    s.meeting_link
+      ? ["Zoom link", <a key="z" href={s.meeting_link} target="_blank" rel="noopener" className="text-ds-primary hover:underline">Join Zoom ↗</a>]
+      : ["Format", online ? "Online" : "Offline"],
   ];
   const details: [string, ReactNode][] = [
     ["Trainer", s.trainer_name ?? "Needs a trainer"],

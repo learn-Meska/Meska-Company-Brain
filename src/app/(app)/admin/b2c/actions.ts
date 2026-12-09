@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import { db, fetchAll } from "@/lib/supabase";
 import { audit } from "@/lib/notify";
-import { B2C_STATUS, b2cConfirmState, checkB2CSheet, nameKey, sessionKey, type B2CPrevious, type B2CRow } from "@/lib/b2c";
+import { B2C_STATUS, b2cConfirmState, checkB2CSheet, nameKey, readB2CSession, sessionKey, type B2CPrevious, type B2CRow } from "@/lib/b2c";
+import { isUuid } from "@/lib/format";
 import { askB2CTrainers } from "@/lib/b2c-confirm";
 import { todayISO } from "@/lib/format";
 import { readB2CWorkbook } from "@/lib/b2c-xlsx";
@@ -108,6 +109,7 @@ export async function importB2CFile(fd: FormData): Promise<B2CCheckResult> {
       start_time: r.start_time,
       end_time: r.end_time,
       location: r.location,
+      ...(r.meeting_link ? { meeting_link: r.meeting_link } : {}),
       trainer_name: r.trainer_name,
       trainer_id: trainerId,
       // a new trainer on an upcoming session confirms it themselves
@@ -118,7 +120,7 @@ export async function importB2CFile(fd: FormData): Promise<B2CCheckResult> {
     };
   });
   for (let i = 0; i < rows.length; i += 500) {
-    const { error } = await db().from("b2c_sessions").upsert(rows.slice(i, i + 500), { onConflict: "program,cohort,day_number" });
+    const { error } = await db().from("b2c_sessions").upsert(rows.slice(i, i + 500), { onConflict: "program,cohort,day_number", defaultToNull: false });
     if (error) {
       console.error("[importB2CFile]", error.message);
       return { error: i ? `Saved ${i} sessions, then the upload stopped. Upload the file again to finish (nothing is duplicated).` : "Couldn't save the sessions. Please try again." };
@@ -154,4 +156,45 @@ export async function removeB2CCohort(fd: FormData): Promise<{ error?: string; o
   revalidatePath("/calendar");
   revalidatePath("/me/calendar");
   return { ok: `Removed ${program} ${cohort} (${n} session${n === 1 ? "" : "s"}).` };
+}
+
+// Creates one session straight from the form on /admin/b2c (no sheet). Program + Cohort + Day # must be new.
+// A trainer of an upcoming session is emailed to confirm; a past one is put on record as confirmed.
+export async function createB2CSession(fd: FormData): Promise<{ error?: string; ok?: string }> {
+  const me = await requireRole("admin");
+  const read = readB2CSession(Object.fromEntries(["program", "cohort", "format", "day_number", "session", "date", "start_time", "end_time", "location", "meeting_link"].map((k) => [k, fd.get(k)])));
+  if ("error" in read) return { error: read.error };
+  const r = read.session;
+  const trainerId = String(fd.get("trainer") ?? "") || null;
+  let trainerName: string | null = null;
+  if (trainerId) {
+    if (!isUuid(trainerId)) return { error: "Choose the trainer again." };
+    const { data: t } = await db().from("trainers").select("full_name, active").eq("id", trainerId).maybeSingle();
+    if (!t || !(t as { active: boolean }).active) return { error: "That trainer's profile isn't active. Pick another one." };
+    trainerName = (t as { full_name: string }).full_name;
+  }
+  // the same session (any spelling case) must not exist yet
+  const { data: same } = await db().from("b2c_sessions").select("id").ilike("program", r.program).ilike("cohort", r.cohort).eq("day_number", r.day_number).limit(1);
+  if (same?.length) return { error: `Day ${r.day_number} of ${r.program} ${r.cohort} already exists. Open it from the calendar to change it, or use another day number.` };
+  const today = todayISO();
+  const past = r.date < today;
+  const { data: made, error } = await db()
+    .from("b2c_sessions")
+    .insert({
+      program: r.program, cohort: r.cohort, format: r.format, day_number: r.day_number, session: r.session,
+      date: r.date, start_time: r.start_time, end_time: r.end_time, location: r.location, meeting_link: r.meeting_link,
+      trainer_id: trainerId, trainer_name: trainerName,
+      status: !trainerId ? "needs_trainer" : past ? "confirmed" : "awaiting_trainer",
+      trainer_asked_at: trainerId && past ? new Date().toISOString() : null,
+      delivered: false, imported_by: me.id,
+    })
+    .select("id")
+    .single();
+  if (error || !made) return { error: error?.code === "23505" ? `Day ${r.day_number} of ${r.program} ${r.cohort} already exists.` : "Couldn't create the session. Please try again." };
+  const asked = trainerId && !past ? await askB2CTrainers(today).catch((e) => (console.error("[askB2CTrainers]", e), 0)) : 0;
+  await audit(me.id, "b2c_session_created", null, { session: made.id, title: `${r.program} ${r.cohort} — ${r.session}`, trainer: trainerName });
+  revalidatePath("/admin/b2c");
+  revalidatePath("/calendar");
+  revalidatePath("/me/calendar");
+  return { ok: `Created ${r.program} ${r.cohort}, Day ${r.day_number}. It's on the calendar now${asked ? `, and ${trainerName} was emailed to confirm` : ""}.` };
 }

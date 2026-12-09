@@ -125,6 +125,8 @@ export type BookingRow = {
   end_time: string;
   slots: string[];
   location: string | null;
+  // the Zoom (meeting) link of an online day
+  meeting_link?: string | null;
   // client point of contact, the same on every day of a request (never shown to trainers)
   contact_name: string | null;
   contact_email: string | null;
@@ -168,6 +170,7 @@ export function bookingRows(b: BookingRow, forTrainer = false): EmailRow[] {
     ["Date", esc(fmtDate(b.date))],
     ["Time", `${fmtTime(b.start_time)} – ${fmtTime(b.end_time)}`],
     ["Location", esc(b.location || "To be confirmed")],
+    ...(b.meeting_link ? [["Zoom link", `<a href="${esc(b.meeting_link)}">${esc(b.meeting_link)}</a>`] as EmailRow] : []),
     ["Industry", esc(b.industry?.name ?? "—")],
     // New deals have no function or audience level (the audience is the participant list), so those rows are left out.
     ...(b.func ? [["Function", esc(b.func.name)] as EmailRow] : []),

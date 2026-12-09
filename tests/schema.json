@@ -44,7 +44,8 @@
     "feedback_emailed_at",
     "shadower_id",
     "shadower_ids",
-    "cofacilitator_id"
+    "cofacilitator_id",
+    "meeting_link"
   ],
   "training_change_requests": [
     "id",
@@ -100,7 +101,8 @@
     "trainer_responded_at",
     "trainer_comment",
     "cofacilitator_id",
-    "shadower_ids"
+    "shadower_ids",
+    "meeting_link"
   ],
   "b2c_feedback_responses": [
     "id",
