@@ -34,7 +34,7 @@ const fmtDateShort = (d: string) => fmtDate(d, { weekday: "short", day: "numeric
 type Log = { id: string; action: string; details: Record<string, unknown> | null; created_at: string; app_users: { full_name: string } | null };
 
 export default async function BookingPage({ params, searchParams }: PageProps<"/bookings/[id]">) {
-  const me = await requireRole("admin", "approver", "growth");
+  const me = await requireRole("admin", "approver", "growth", "operations");
   const { id } = await params;
   const { new: isNew } = await searchParams;
   const { data } = await db().from("bookings").select(BOOKING_SELECT).eq("id", id).maybeSingle();

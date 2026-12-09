@@ -6,8 +6,8 @@ import { accessLink } from "./access-link";
 // Shared by Team & access (company admins) and My team (team admins). These skip auth checks,
 // so they live here and never in a "use server" file.
 
-export const STAFF_ROLES = ["admin", "approver", "growth", "content"] as const;
-const ROLE_TEXT: Record<string, string> = { admin: "Admin", approver: "Training Excellence", growth: "Growth", content: "Content" };
+export const STAFF_ROLES = ["admin", "approver", "growth", "content", "operations"] as const;
+const ROLE_TEXT: Record<string, string> = { admin: "Admin", approver: "Training Excellence", growth: "Growth", content: "Content", operations: "Operations Coordinator" };
 export const rolesText = (roles: string[]) => roles.map((r) => ROLE_TEXT[r] ?? r).join(" + ");
 
 export async function ensureAuthUser(email: string) {

@@ -4,7 +4,7 @@ import { PlusIcon } from "@/components/icons";
 import { AccessChip, Banner, PeopleTable } from "@/components/people-table";
 import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/supabase";
-import { inviteCutoff, isTeam, leaderOf, levelOf, TEAM_LABEL, TEAMS } from "@/lib/team-access";
+import { CATEGORY_LABEL, inviteCutoff, isCategory, leaderOf, levelOf, TEAMS } from "@/lib/team-access";
 import { activeLoginIds } from "@/lib/team-invite";
 import { teamPeople } from "@/lib/team-people";
 
@@ -57,8 +57,9 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
               {TEAMS.filter((t) => (u.roles ?? []).includes(t)).map((t) => (
                 <AccessChip key={t} team={t} picked={u.permissions ?? []} level={levelOf(u, t)} leader={leaderOf(u, t, users)?.full_name} />
               ))}
+              {(u.roles ?? []).includes("operations") && <span className="ds-chip">Operations Coordinator</span>}
               {(waiting.get(u.id) ?? []).map((c) => (
-                <span key={c} className="badge bg-warn-bg text-warn">{isTeam(c) ? TEAM_LABEL[c] : "Company admin"} · waiting for confirmation</span>
+                <span key={c} className="badge bg-warn-bg text-warn">{isCategory(c) ? CATEGORY_LABEL[c] : c} · waiting for confirmation</span>
               ))}
             </>
           ),
