@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { checkB2CFile, importB2CFile, type B2CCheckResult } from "@/app/(app)/admin/b2c/actions";
-import { B2C_STATUS } from "@/lib/b2c";
 import { fmtTime } from "@/lib/format";
 
 const day = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -44,7 +43,7 @@ export function B2CUploader() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-64 flex-1">
-          <label className="label" htmlFor="b2c-file">B2C Sessions file (.xlsx)</label>
+          <label className="label" htmlFor="b2c-file">Filled B2C template (.xlsx)</label>
           <input
             ref={input}
             id="b2c-file"
@@ -73,7 +72,7 @@ export function B2CUploader() {
         <div className="space-y-4 rounded-xl border border-line p-4">
           {check.valid ? (
             <p className="rounded-xl bg-good-bg px-3 py-2 text-sm text-good">
-              The file matches the B2C Sessions template. {check.total} session{check.total === 1 ? "" : "s"} ready: {check.fresh} new, {check.updated} already uploaded (they&apos;ll be updated). Press Upload to add them to the calendar.
+              The file matches the B2C template. {check.total} new session{check.total === 1 ? "" : "s"} in {check.cohorts?.length} cohort{check.cohorts?.length === 1 ? "" : "s"} ready. Press Upload to add them to the calendar.
             </p>
           ) : (
             <div className="rounded-xl bg-bad-bg px-3 py-2 text-sm text-bad">
@@ -92,20 +91,15 @@ export function B2CUploader() {
                 {Object.entries(check.byStatus ?? {}).map(([s, n]) => (
                   <span key={s} className="badge bg-ice text-ink">{s}: {n}</span>
                 ))}
-                <span className="badge bg-good-bg text-good">Delivered: {check.delivered}</span>
               </div>
-              {!!check.unmatched?.length && (
-                <p className="text-sm text-muted">
-                  No trainer profile for: <b>{check.unmatched.join(", ")}</b>. Their sessions keep the name from the sheet but aren&apos;t linked to a profile or the trainer&apos;s own calendar.
-                </p>
-              )}
               <div className="overflow-x-auto">
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>Program</th>
+                      <th>Course</th>
                       <th>Cohort</th>
                       <th className="text-right">Sessions</th>
+                      <th>Days</th>
                       <th>From</th>
                       <th>To</th>
                     </tr>
@@ -116,6 +110,7 @@ export function B2CUploader() {
                         <td className="font-medium">{c.program}</td>
                         <td>{c.cohort}</td>
                         <td className="text-right tabular-nums">{c.sessions}</td>
+                        <td className="whitespace-nowrap">{c.days}</td>
                         <td className="whitespace-nowrap">{day(c.first)}</td>
                         <td className="whitespace-nowrap">{day(c.last)}</td>
                       </tr>
@@ -127,9 +122,8 @@ export function B2CUploader() {
                 <summary className="cursor-pointer text-sm font-medium text-ink">First sessions by date</summary>
                 <ul className="mt-2 space-y-1 text-sm">
                   {check.preview!.map((r) => (
-                    <li key={r.program + r.cohort + r.day_number}>
-                      {day(r.date)}, {fmtTime(r.start_time)} - {fmtTime(r.end_time)}: <b>{r.program}</b> {r.cohort}, {r.session} · {r.trainer_name ?? "no trainer"} · {B2C_STATUS[r.status]}
-                      {r.delivered ? " · delivered" : ""}
+                    <li key={r.key}>
+                      {day(r.date)}, {fmtTime(r.start_time)} - {fmtTime(r.end_time)}: <b>{r.program}</b> {r.cohort}, {r.session} · {r.format === "online" ? "Online" : "Offline"} · {r.trainer || "needs a trainer"}
                     </li>
                   ))}
                 </ul>

@@ -67,6 +67,11 @@ export function createFakeDb(seed: { trainers?: Row[]; lookups?: Row[] } = {}) {
       this.filters.push(["neq", k, v]);
       return this;
     }
+    // case-insensitive equality (no % wildcards are used by the app)
+    ilike(k: string, v: unknown) {
+      this.filters.push(["ilike", k, v]);
+      return this;
+    }
     limit() {
       return this;
     }
@@ -97,7 +102,7 @@ export function createFakeDb(seed: { trainers?: Row[]; lookups?: Row[] } = {}) {
       return this;
     }
     private match(r: Row) {
-      return this.filters.every(([op, k, v]) => (op === "in" ? (v as unknown[]).includes(r[k]) : op === "contains" ? (v as unknown[]).every((x) => ((r[k] as unknown[] | null) ?? []).includes(x)) : op === "is" ? (r[k] ?? null) === v : op === "neq" ? r[k] !== v : op === "gte" ? String(r[k]) >= String(v) : op === "lte" ? String(r[k]) <= String(v) : r[k] === v));
+      return this.filters.every(([op, k, v]) => (op === "in" ? (v as unknown[]).includes(r[k]) : op === "contains" ? (v as unknown[]).every((x) => ((r[k] as unknown[] | null) ?? []).includes(x)) : op === "is" ? (r[k] ?? null) === v : op === "neq" ? r[k] !== v : op === "ilike" ? String(r[k] ?? "").toLowerCase() === String(v).toLowerCase() : op === "gte" ? String(r[k]) >= String(v) : op === "lte" ? String(r[k]) <= String(v) : r[k] === v));
     }
     private exec(): Result {
       const t = this.table;
