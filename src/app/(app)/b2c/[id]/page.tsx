@@ -8,6 +8,7 @@ import { can, requireUser } from "@/lib/auth";
 import { trainerStatusesFor } from "@/lib/availability";
 import { b2cHelpers, b2cSupportOf } from "@/lib/b2c-assign";
 import { seesB2CTicket } from "@/lib/b2c-ticket";
+import { b2cUploadProblem, deletesB2CFiles } from "@/lib/b2c-files";
 import { fmtDateTime, isUuid, todayISO } from "@/lib/format";
 import { SUPPORT, SUPPORT_ROLES, type SupportRole } from "@/lib/phase";
 import { supportNames } from "@/lib/support";
@@ -29,6 +30,10 @@ function logLine(l: Log) {
     case "b2c_shadower_removed": return `removed the shadower ${who("shadower")}`;
     case "b2c_confirmed": return "confirmed the session";
     case "b2c_declined": return "declined the session";
+    case "b2c_content_uploaded": return `shared content: ${who("file")}`;
+    case "b2c_content_removed": return `removed content: ${who("file")}`;
+    case "b2c_audio_uploaded": return `added audio: ${who("file")}`;
+    case "b2c_audio_removed": return `removed audio: ${who("file")}`;
     default: return l.action.replace(/^b2c_/, "").replace(/_/g, " ");
   }
 }
@@ -92,7 +97,11 @@ export default async function B2CSessionPage({ params }: PageProps<"/b2c/[id]">)
       ) : (
         <Link href={`/me/calendar?m=${s.date.slice(0, 7)}`} className="text-sm text-blue hover:underline">← My calendar</Link>
       )}
-      <B2CTicket s={s} trainerView={!team} />
+      <B2CTicket
+        s={s}
+        trainerView={!team}
+        rights={{ content: !b2cUploadProblem(me, s, "content", todayISO()), audio: !b2cUploadProblem(me, s, "audio", todayISO()), remove: deletesB2CFiles(me) }}
+      />
       {trainerCard}
       {supportCard}
       {team && history.length > 0 && (

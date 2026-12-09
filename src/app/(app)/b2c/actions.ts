@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAccess } from "@/lib/auth";
+import { requireAccess, requireUser } from "@/lib/auth";
+import { b2cFilePath, b2cUploadProblem, deletesB2CFiles, isB2CFileKind, seesB2CFiles, validB2CPath } from "@/lib/b2c-files";
+import { AUDIO_MAX_BYTES, checkAudioFile, checkFile, downloadName } from "@/lib/files";
 import { b2cSupportChange, b2cSupportCols, b2cTrainerChange } from "@/lib/b2c-assign";
 import { askB2CTrainers, b2cTitle, b2cWhen, b2cWhere } from "@/lib/b2c-confirm";
 import { esc } from "@/lib/email";
@@ -149,4 +151,84 @@ export async function setB2CSupport(fd: FormData): Promise<{ error: string } | {
   refresh(id);
   if (past) return { ok: change.added.length ? `${names(change.added)} is recorded as ${label.toLowerCase()} on this session. Nobody was emailed.` : `${names(change.removed)} was removed from the record. Nobody was emailed.` };
   return { ok: change.added.length ? `${names(change.added)} will ${verb} this session and was emailed.` : `${names(change.removed)} was removed and told.` };
+}
+
+/* ---------- Files: content shared with the trainer, and the session audio ---------- */
+
+// A one-time upload URL; the browser sends the file straight to storage (skips Vercel's body-size limit).
+export async function createB2CUpload(sessionId: string, kind: string, fileName: string): Promise<{ error: string } | { path: string; token: string }> {
+  const me = await requireUser();
+  if (!isUuid(sessionId) || !isB2CFileKind(kind)) return { error: "Session not found." };
+  const s = await load(sessionId);
+  if (!s) return { error: "Session not found." };
+  const no = b2cUploadProblem(me, s, kind, todayISO());
+  if (no) return { error: no };
+  const bad = kind === "audio" ? checkAudioFile(fileName) : checkFile(fileName);
+  if (bad) return { error: bad };
+  const path = b2cFilePath(sessionId, kind, fileName, Date.now());
+  const { data, error } = await db().storage.from("materials").createSignedUploadUrl(path);
+  if (error) return { error: "Couldn't start the upload. Please try again." };
+  return { path, token: data.token };
+}
+
+// Saves an uploaded file on the session. New content is announced to the trainer of an upcoming session.
+export async function recordB2CFile(sessionId: string, kind: string, path: string, fileName: string, size: number): Promise<{ error: string } | { ok: string }> {
+  const me = await requireUser();
+  if (!isUuid(sessionId) || !isB2CFileKind(kind)) return { error: "Session not found." };
+  const s = await load(sessionId);
+  if (!s) return { error: "Session not found." };
+  const no = b2cUploadProblem(me, s, kind, todayISO());
+  if (no) return { error: no };
+  if (!validB2CPath(sessionId, kind, path)) return { error: "Invalid upload." };
+  const bytes = Number.isFinite(size) && size > 0 ? Math.round(size) : null;
+  if (kind === "audio" && bytes && bytes > AUDIO_MAX_BYTES) return { error: "The audio must be under 500 MB." };
+  const name = String(fileName ?? "").slice(0, 200) || path.split("/").pop()!;
+  const { error } = await db().from("b2c_materials").insert({ b2c_session_id: sessionId, kind, file_path: path, file_name: name, size_bytes: bytes, uploaded_by: me.id });
+  if (error) return { error: "Couldn't save the file. Please try again." };
+  await audit(me.id, kind === "audio" ? "b2c_audio_uploaded" : "b2c_content_uploaded", null, { session: sessionId, title: b2cTitle(s), file: name });
+  if (kind === "content" && s.trainer_id && s.date >= todayISO() && ["awaiting_trainer", "confirmed"].includes(s.status)) {
+    const people = await trainers([s.trainer_id]);
+    await notify([await recipient(people.get(s.trainer_id))], {
+      title: `New content for ${b2cTitle(s)}`,
+      body: name,
+      link: `/b2c/${sessionId}`,
+      email: {
+        subject: `New content for ${b2cTitle(s)} on ${b2cWhen(s)}: ${name}`,
+        heading: "New content for your session",
+        intro: `The booking team shared new content for your session: <b>${esc(name)}</b>.`,
+        rows: rows(s),
+        next: ["Open the session to download it, and review it before the session."],
+        button: "Open the session",
+      },
+    });
+  }
+  refresh(sessionId);
+  return { ok: `Uploaded ${name}.` };
+}
+
+// A short-lived download link for one file of a session (the team, or the session's own trainer).
+export async function b2cFileLink(id: string): Promise<{ error: string } | { url: string }> {
+  const me = await requireUser();
+  if (!isUuid(id)) return { error: "File not found." };
+  const { data } = await db().from("b2c_materials").select("file_path, file_name, b2c_sessions(trainer_id)").eq("id", id).maybeSingle();
+  const f = data as unknown as { file_path: string; file_name: string; b2c_sessions: { trainer_id: string | null } | null } | null;
+  if (!f?.b2c_sessions || !seesB2CFiles(me, f.b2c_sessions)) return { error: "File not found." };
+  const { data: link, error } = await db().storage.from("materials").createSignedUrl(f.file_path, 300, { download: downloadName(f.file_name, f.file_path) });
+  if (error || !link) return { error: "Couldn't open the file. Please try again." };
+  return { url: link.signedUrl };
+}
+
+export async function deleteB2CFile(fd: FormData): Promise<{ error: string } | { ok: string }> {
+  const me = await requireUser();
+  if (!deletesB2CFiles(me)) return { error: "Only the booking team removes files." };
+  const id = String(fd.get("id") ?? "");
+  if (!isUuid(id)) return { error: "File not found." };
+  const { data } = await db().from("b2c_materials").select("file_path, file_name, kind, b2c_session_id").eq("id", id).maybeSingle();
+  const f = data as { file_path: string; file_name: string; kind: string; b2c_session_id: string } | null;
+  if (!f) return { error: "That file was already removed." };
+  await db().storage.from("materials").remove([f.file_path]);
+  await db().from("b2c_materials").delete().eq("id", id);
+  await audit(me.id, f.kind === "audio" ? "b2c_audio_removed" : "b2c_content_removed", null, { session: f.b2c_session_id, file: f.file_name });
+  refresh(f.b2c_session_id);
+  return { ok: `Removed ${f.file_name}.` };
 }

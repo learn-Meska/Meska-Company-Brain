@@ -141,7 +141,11 @@ export async function removeB2CCohort(fd: FormData): Promise<{ error?: string; o
   const program = String(fd.get("program") ?? "").trim();
   const cohort = String(fd.get("cohort") ?? "").trim();
   if (!program || !cohort) return { error: "Pick a cohort to remove." };
+  // their files go too (the rows cascade with the sessions; storage doesn't)
+  const { data: files } = await db().from("b2c_materials").select("file_path, b2c_sessions!inner(program, cohort)").eq("b2c_sessions.program", program).eq("b2c_sessions.cohort", cohort);
+  const paths = ((files ?? []) as { file_path: string }[]).map((f) => f.file_path);
   const { data, error } = await db().from("b2c_sessions").delete().eq("program", program).eq("cohort", cohort).select("id");
+  if (!error && paths.length) await db().storage.from("materials").remove(paths);
   if (error) return { error: "Couldn't remove it. Please try again." };
   const n = (data ?? []).length;
   if (!n) return { error: "That cohort was already removed." };
