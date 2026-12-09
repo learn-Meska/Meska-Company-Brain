@@ -211,5 +211,15 @@
     "printed_at",
     "delivered_at",
     "handoff_reminded_on"
+  ],
+  "b2c_materials": [
+    "id",
+    "b2c_session_id",
+    "kind",
+    "file_path",
+    "file_name",
+    "size_bytes",
+    "uploaded_by",
+    "created_at"
   ]
 }

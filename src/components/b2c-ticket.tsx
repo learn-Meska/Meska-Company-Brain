@@ -1,15 +1,16 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { B2CRespond } from "@/components/b2c-respond";
+import { B2CFileDownload, B2CFileRemove, B2CFileUploader } from "@/components/b2c-files";
 import { FeedbackDialog } from "@/components/feedback-dialog";
 import { FeedbackResults } from "@/components/feedback-results";
 import { FeedbackShare } from "@/components/feedback-share";
-import { CalendarIcon, UsersIcon } from "@/components/icons";
+import { CalendarIcon, LayersIcon, PenIcon, UsersIcon } from "@/components/icons";
 import { StatusBadge } from "@/components/status";
 import { siteUrl } from "@/lib/email";
 import { b2cFeedback } from "@/lib/feedback";
 import { feedbackAlwaysOpen, takesFeedback } from "@/lib/feedback-mode";
-import { feedbackWindow, fmtDate, fmtTime, isPast, todayISO } from "@/lib/format";
+import { feedbackWindow, fmtDate, fmtDateTime, fmtTime, isPast, todayISO } from "@/lib/format";
 import { db } from "@/lib/supabase";
 import { supportLines, supportNames } from "@/lib/support";
 
@@ -35,7 +36,12 @@ export type B2CTicketRow = {
 };
 export const B2C_TICKET_SELECT = "id, program, cohort, format, day_number, session, date, start_time, end_time, location, trainer_name, trainer_id, status, delivered, feedback_token, trainer_comment, cofacilitator_id, shadower_ids";
 
-function Panel({ icon, title, meta, children }: { icon: ReactNode; title: string; meta?: ReactNode; children: ReactNode }) {
+type FileRow = { id: string; kind: "content" | "audio"; file_name: string; size_bytes: number | null; created_at: string };
+const mb = (n: number | null) => (n ? `${Math.max(0.1, n / 1048576).toFixed(1)} MB` : "");
+// What this viewer may do with the session's files (decided by the page, rules in src/lib/b2c-files.ts).
+export type B2CFileRights = { content: boolean; audio: boolean; remove: boolean };
+
+function Panel({ icon, title, meta, action, children }: { icon: ReactNode; title: string; meta?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="ds-card overflow-hidden">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ds-border px-5 py-3.5">
@@ -44,6 +50,7 @@ function Panel({ icon, title, meta, children }: { icon: ReactNode; title: string
           {title}
           {meta && <span className="text-xs font-normal text-ds-text">{meta}</span>}
         </h2>
+        {action}
       </header>
       {children}
     </section>
@@ -51,7 +58,27 @@ function Panel({ icon, title, meta, children }: { icon: ReactNode; title: string
 }
 
 // One B2C session, laid out like a B2B training day's ticket: for its trainer (trainerView) or the booking team.
-export async function B2CTicket({ s, trainerView = false }: { s: B2CTicketRow; trainerView?: boolean }) {
+export async function B2CTicket({ s, trainerView = false, rights = { content: false, audio: false, remove: false } }: { s: B2CTicketRow; trainerView?: boolean; rights?: B2CFileRights }) {
+  const { data: fileRows } = await db().from("b2c_materials").select("id, kind, file_name, size_bytes, created_at").eq("b2c_session_id", s.id).order("created_at");
+  const files = (fileRows ?? []) as FileRow[];
+  const fileList = (kind: "content" | "audio", empty: string) => {
+    const list = files.filter((f) => f.kind === kind);
+    return list.length === 0 ? (
+      <p className="rounded-xl bg-ds-subtle/50 px-4 py-6 text-center text-sm text-ds-text">{empty}</p>
+    ) : (
+      <ul className="divide-y divide-ds-border rounded-xl border border-ds-border">
+        {list.map((f) => (
+          <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+            <B2CFileDownload id={f.id} name={f.file_name} />
+            <span className="flex items-center gap-3 text-xs text-ds-text">
+              {[mb(f.size_bytes), fmtDateTime(f.created_at)].filter(Boolean).join(" · ")}
+              {rights.remove && <B2CFileRemove id={f.id} name={f.file_name} />}
+            </span>
+          </li>
+        ))}
+      </ul>
+    );
+  };
   // the other sessions of the same cohort (the trainer sees only their own as links)
   const { data: cohortRows } = await db()
     .from("b2c_sessions")
@@ -155,6 +182,15 @@ export async function B2CTicket({ s, trainerView = false }: { s: B2CTicketRow; t
           </div>
         )}
       </header>
+
+      <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+        <Panel icon={<PenIcon size={16} />} title={trainerView ? "Content for your session" : "Content"} meta={`(${files.filter((f) => f.kind === "content").length})`} action={rights.content ? <B2CFileUploader sessionId={s.id} kind="content" /> : undefined}>
+          <div className="p-5">{fileList("content", trainerView ? "No content shared yet." : "No content shared yet. Upload the slides, guide or files the trainer needs; they're emailed when you do.")}</div>
+        </Panel>
+        <Panel icon={<LayersIcon size={16} />} title="Session audio" meta={`(${files.filter((f) => f.kind === "audio").length})`} action={rights.audio ? <B2CFileUploader sessionId={s.id} kind="audio" /> : undefined}>
+          <div className="p-5">{fileList("audio", s.date > todayISO() ? "The audio can be added once the session day has come." : "No audio yet. Upload the session recording (MP3, M4A or WAV).")}</div>
+        </Panel>
+      </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         <Panel icon={<CalendarIcon size={16} />} title="Cohort sessions" meta={`(${sessions.length})`}>
