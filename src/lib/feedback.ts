@@ -30,3 +30,9 @@ export async function bookingFeedback(bookingId: string) {
   const { data } = await db().from("feedback_responses").select("*").eq("booking_id", bookingId).order("created_at");
   return summarize((data ?? []) as Response[]);
 }
+
+// The same summary for one B2C session (its own table, same answers).
+export async function b2cFeedback(sessionId: string) {
+  const { data } = await db().from("b2c_feedback_responses").select("*").eq("b2c_session_id", sessionId).order("created_at");
+  return summarize((data ?? []) as Response[]);
+}

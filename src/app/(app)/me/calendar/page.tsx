@@ -2,6 +2,7 @@ import { siteUrl } from "@/lib/email";
 import { B2C_CARD_SELECT, MonthCalendar, monthGrid, type B2CCard } from "@/components/month-calendar";
 import { requireTrainer } from "@/lib/auth";
 import { db } from "@/lib/supabase";
+import { b2cHref } from "@/lib/b2c-ticket";
 import { trainerTitle } from "@/lib/format";
 import { SUPPORT } from "@/lib/phase";
 import { supportFilter, supportNames, supportRole } from "@/lib/support";
@@ -45,6 +46,7 @@ export default async function MyCalendarPage({ searchParams }: PageProps<"/me/ca
       people={await supportNames([...own, ...watch])}
       title={(b) => trainerTitle(b)}
       showTrainer={false}
+      sessionHref={(x) => b2cHref(me, x)}
       sessions={(b2c ?? []) as B2CCard[]}
       b2cQr
       siteUrl={siteUrl()}

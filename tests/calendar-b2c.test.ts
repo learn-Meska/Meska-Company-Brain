@@ -18,6 +18,7 @@ const session = {
   end_time: "22:00:00",
   location: null,
   trainer_name: "Sayed (no profile)",
+  trainer_id: null,
   status: "needs_trainer" as const,
   delivered: false,
   format: "offline",
