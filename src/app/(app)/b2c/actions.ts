@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAccess, requireUser } from "@/lib/auth";
+import { requireAccess, requireRole, requireUser } from "@/lib/auth";
+import { editsLocation, readWhere, sameWhere, whereEditable } from "@/lib/location-edit";
 import { b2cFilePath, b2cUploadProblem, deletesB2CFiles, isB2CFileKind, seesB2CFiles, validB2CPath } from "@/lib/b2c-files";
 import { AUDIO_MAX_BYTES, checkAudioFile, checkFile, downloadName } from "@/lib/files";
 import { b2cSupportChange, b2cSupportCols, b2cTrainerChange } from "@/lib/b2c-assign";
@@ -16,10 +17,10 @@ import { db } from "@/lib/supabase";
 // Every export checks access itself and rebuilds rows from known fields.
 
 type Row = {
-  id: string; program: string; cohort: string; session: string; format: string; location: string | null; date: string; start_time: string; end_time: string;
+  id: string; program: string; cohort: string; session: string; format: string; location: string | null; meeting_link: string | null; delivered: boolean | null; date: string; start_time: string; end_time: string;
   status: string; trainer_id: string | null; trainer_name: string | null; cofacilitator_id: string | null; shadower_ids: string[] | null;
 };
-const SELECT = "id, program, cohort, session, format, location, date, start_time, end_time, status, trainer_id, trainer_name, cofacilitator_id, shadower_ids";
+const SELECT = "id, program, cohort, session, format, location, meeting_link, delivered, date, start_time, end_time, status, trainer_id, trainer_name, cofacilitator_id, shadower_ids";
 type Trainer = { id: string; full_name: string; email: string | null; user_id: string | null; active: boolean };
 
 async function load(id: string) {
@@ -231,4 +232,62 @@ export async function deleteB2CFile(fd: FormData): Promise<{ error: string } | {
   await audit(me.id, f.kind === "audio" ? "b2c_audio_removed" : "b2c_content_removed", null, { session: f.b2c_session_id, file: f.file_name });
   refresh(f.b2c_session_id);
   return { ok: `Removed ${f.file_name}.` };
+}
+
+/* ---------- Location and Zoom link ---------- */
+
+// The location and Zoom link of a session, or of every upcoming session of its cohort ("all").
+// Its trainer, co-facilitator and shadowers are told by email.
+export async function setB2CLocation(fd: FormData): Promise<{ error: string } | { ok: string }> {
+  const me = await requireRole("admin", "approver");
+  if (!editsLocation(me)) return { error: "You can't change the location." };
+  const id = String(fd.get("id") ?? "");
+  if (!isUuid(id)) return { error: "Session not found." };
+  const where = readWhere(fd.get("location"), fd.get("meeting_link"));
+  if ("error" in where) return where;
+  const s = await load(id);
+  if (!s) return { error: "Session not found." };
+  const today = todayISO();
+  let list = [s];
+  if (fd.get("scope") === "all") {
+    const { data } = await db().from("b2c_sessions").select(SELECT).eq("program", s.program).eq("cohort", s.cohort).order("date");
+    list = (data ?? []) as Row[];
+  }
+  list = list.filter((x) => whereEditable(x, today) && !sameWhere(x, where));
+  if (!list.length) return whereEditable(s, today) ? { ok: "Nothing changed." } : { error: "Only upcoming sessions that aren't delivered can be changed." };
+  const { data: saved, error } = await db()
+    .from("b2c_sessions")
+    .update({ location: where.location, meeting_link: where.meeting_link })
+    .in("id", list.map((x) => x.id))
+    .neq("status", "cancelled")
+    .select("id");
+  if (error) return { error: "Couldn't save. Please try again." };
+  const done = list.filter((x) => saved?.some((r) => r.id === x.id));
+  for (const x of done)
+    await audit(me.id, "b2c_location_changed", null, { session: x.id, title: b2cTitle(x), from: x.location, to: where.location, link_from: x.meeting_link, link_to: where.meeting_link });
+  const byPerson = new Map<string, Row[]>();
+  for (const x of done) for (const t of [x.trainer_id, x.cofacilitator_id, ...(x.shadower_ids ?? [])]) if (t) byPerson.set(t, [...(byPerson.get(t) ?? []), x]);
+  const people = await trainers([...byPerson.keys()]);
+  for (const [tid, xs] of byPerson) {
+    const shown = { ...xs[0], location: where.location, meeting_link: where.meeting_link };
+    await notify([await recipient(people.get(tid))], {
+      title: `New location for ${b2cTitle(xs[0])}${xs.length > 1 ? ` and ${xs.length - 1} more session${xs.length > 2 ? "s" : ""}` : ""}`,
+      body: b2cWhere(shown),
+      link: xs[0].trainer_id === tid ? `/b2c/${xs[0].id}` : "/me/calendar",
+      email: {
+        subject: `Location update: ${xs[0].program} ${xs[0].cohort}${xs.length > 1 ? ` (${xs.length} sessions)` : ` on ${b2cWhen(xs[0])}`}`,
+        heading: "Where your session happens has changed",
+        intro: `The location${where.meeting_link ? " and Zoom link" : ""} of the session${xs.length > 1 ? "s" : ""} below ${xs.length > 1 ? "were" : "was"} updated.`,
+        rows: [
+          ["Session" + (xs.length > 1 ? "s" : ""), xs.map((x) => esc(`${b2cTitle(x)} · ${b2cWhen(x)}`)).join("<br>")],
+          ["Where", esc(b2cWhere(shown))],
+          ...(where.meeting_link ? [["Zoom link", `<a href="${esc(where.meeting_link)}">${esc(where.meeting_link)}</a>`] as [string, string]] : []),
+        ],
+        next: ["Nothing else changed. Plan to be there (or join the link) at the usual time."],
+        button: "Open my calendar",
+      },
+    });
+  }
+  for (const x of done) refresh(x.id);
+  return { ok: `Saved for ${done.length} session${done.length > 1 ? "s" : ""}${byPerson.size ? ". The trainers on them were told" : ""}.` };
 }

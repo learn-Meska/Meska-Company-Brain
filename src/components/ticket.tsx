@@ -103,6 +103,7 @@ export async function Ticket({ b, canUpload, canUploadAudio = false, trainerView
         <span className="text-ds-text">To be confirmed</span>
       ),
     ],
+    ...(b.meeting_link ? [["Zoom link", <a key="z" href={b.meeting_link} target="_blank" rel="noopener" className="text-ds-primary hover:underline">Join Zoom ↗</a>] as [string, ReactNode]] : []),
     ["Participants", deal?.participants ? String(deal.participants) : "—"],
   ];
   // the rest of the details

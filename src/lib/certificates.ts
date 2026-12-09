@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "crypto";
 import sharp from "sharp";
 import { renderCertificates } from "./certificate-pdf";
+import { tickedCertificates } from "./team-access";
 import {
   DEFAULT_CERTIFICATES,
   LEAD_DAYS,
@@ -70,9 +71,10 @@ export async function certificateSettings(): Promise<CertificateSettings> {
   return { ...DEFAULT_CERTIFICATES, ...(await getSetting<Partial<CertificateSettings>>("certificates", {})) };
 }
 
-// Certificates are managed only by the logins listed in settings.certificates.managers.
-export async function managesCertificates(u: { id: string } | null) {
-  return !!u && (await certificateSettings()).managers.includes(u.id);
+// Certificates are managed by the logins listed in settings.certificates.managers, and by Training Excellence
+// members with the "Manage certificates" tick (tickedCertificates, never implied for admins).
+export async function managesCertificates(u: { id: string; permissions?: string[] | null } | null) {
+  return !!u && (tickedCertificates(u) || (await certificateSettings()).managers.includes(u.id));
 }
 
 export async function requireCertificateManager() {

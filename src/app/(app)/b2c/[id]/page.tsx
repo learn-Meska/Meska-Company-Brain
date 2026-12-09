@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { setB2CSupport } from "../actions";
+import { setB2CLocation, setB2CSupport } from "../actions";
+import { LocationCard } from "@/components/location-card";
+import { editsLocation, whereEditable } from "@/lib/location-edit";
 import { B2CTicket, B2C_TICKET_SELECT, type B2CTicketRow } from "@/components/b2c-ticket";
 import { B2CTrainerCard } from "@/components/b2c-trainer-card";
 import { SupportCard, type SupportOption } from "@/components/support-card";
@@ -30,6 +32,7 @@ function logLine(l: Log) {
     case "b2c_shadower_removed": return `removed the shadower ${who("shadower")}`;
     case "b2c_confirmed": return "confirmed the session";
     case "b2c_declined": return "declined the session";
+    case "b2c_location_changed": return `changed the location to ${who("to") || "to be confirmed"}${who("link_to") ? " (with a Zoom link)" : ""}`;
     case "b2c_content_uploaded": return `shared content: ${who("file")}`;
     case "b2c_content_removed": return `removed content: ${who("file")}`;
     case "b2c_audio_uploaded": return `added audio: ${who("file")}`;
@@ -102,6 +105,7 @@ export default async function B2CSessionPage({ params }: PageProps<"/b2c/[id]">)
         trainerView={!team}
         rights={{ content: !b2cUploadProblem(me, s, "content", todayISO()), audio: !b2cUploadProblem(me, s, "audio", todayISO()), remove: deletesB2CFiles(me) }}
       />
+      {editsLocation(me) && whereEditable(s, todayISO()) && <LocationCard id={s.id} location={s.location} meetingLink={s.meeting_link} action={setB2CLocation} many noun="session" />}
       {trainerCard}
       {supportCard}
       {team && history.length > 0 && (

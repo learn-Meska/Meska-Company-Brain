@@ -1,9 +1,12 @@
 // B2C sessions: public cohorts (diplomas, programs) that Meska runs itself, uploaded by admins from the
 // "B2C Sessions" Excel template on /admin/b2c and shown on the calendar as B2C trainings.
 // Pure rules (no database) so the template check and every row's validation can be tested.
+import { cleanMeetingLink } from "./location-edit";
 
 // The template's columns, in order (sheet "B2C Sessions"). Weekday is a formula from Date and is ignored.
 export const B2C_COLUMNS = ["Program", "Cohort", "Format", "Day #", "Session", "Date", "Weekday", "Start", "End", "Location", "Trainer", "Status", "Delivered"] as const;
+// An optional last column (N): the Zoom link of an online session. Older files without it still upload.
+export const B2C_LINK_COLUMN = "Zoom link";
 export const B2C_SHEET = "B2C Sessions";
 export const B2C_MAX_ROWS = 2000;
 
@@ -30,6 +33,8 @@ export type B2CRow = {
   trainer_name: string | null;
   status: B2CStatus;
   delivered: boolean;
+  // only when the file has a Zoom link for the session (an empty cell keeps a link set in the app)
+  meeting_link?: string | null;
 };
 
 // A cell as the Excel reader gives it: text, number, date, a formula ({ result }) or rich text.
@@ -103,7 +108,8 @@ export function headerProblem(headers: Cell[]): string | null {
   if (missing.length) return `This isn't the B2C Sessions template: the column${missing.length > 1 ? "s" : ""} ${missing.map((c) => `"${c}"`).join(", ")} ${missing.length > 1 ? "are" : "is"} missing.`;
   const wrong = B2C_COLUMNS.findIndex((c, i) => norm(got[i] ?? "") !== norm(c));
   if (wrong >= 0) return `The columns aren't in the template's order: column ${String.fromCharCode(65 + wrong)} should be "${B2C_COLUMNS[wrong]}", not "${got[wrong] ?? ""}".`;
-  if (got.length > B2C_COLUMNS.length) return `The template has ${B2C_COLUMNS.length} columns (A to M); remove the extra column "${got[B2C_COLUMNS.length]}".`;
+  const extra = got.length > B2C_COLUMNS.length && norm(got[B2C_COLUMNS.length]) !== norm(B2C_LINK_COLUMN) ? B2C_COLUMNS.length : got.length > B2C_COLUMNS.length + 1 ? B2C_COLUMNS.length + 1 : -1;
+  if (extra >= 0) return `The template has columns A to M, plus an optional "${B2C_LINK_COLUMN}" in N; remove the extra column "${got[extra]}".`;
   return null;
 }
 
@@ -142,6 +148,8 @@ export function parseB2CRow(cells: Cell[], rowNumber: number): { row: B2CRow } |
   const delivered = deliveredText === "yes";
   if (deliveredText !== "yes" && deliveredText !== "no" && deliveredText !== "") problems.push(`Delivered must be Yes or No, not "${at(12)}"`);
   if (delivered && status && status !== "confirmed") problems.push(`Delivered is Yes, so Status must be Confirmed`);
+  const link = cleanMeetingLink(at(13));
+  if ("error" in link) problems.push(`Zoom link: ${link.error.replace(/^The Zoom link /, "it ")}`);
   if (problems.length) return { error: `Row ${rowNumber}: ${problems.join("; ")}.` };
   return {
     row: {
@@ -157,6 +165,7 @@ export function parseB2CRow(cells: Cell[], rowNumber: number): { row: B2CRow } |
       trainer_name: optional(at(10)),
       status: status!,
       delivered,
+      ...("link" in link && link.link ? { meeting_link: link.link } : {}),
     },
   };
 }
@@ -213,5 +222,41 @@ export function b2cConfirmState(r: Pick<B2CRow, "status" | "delivered" | "date">
     trainer_asked_at: same ? prev.trainer_asked_at : null,
     trainer_responded_at: same ? prev.trainer_responded_at : null,
     trainer_comment: same ? prev.trainer_comment : null,
+  };
+}
+
+// ---------- Creating one session by hand (/admin/b2c) ----------
+
+export type B2CNewSession = Omit<B2CRow, "trainer_name" | "status" | "delivered"> & { meeting_link: string | null };
+
+// The "Create a session" form: the same rules as a sheet row. Online sessions can have a Zoom link;
+// offline ones need their location.
+export function readB2CSession(v: Record<string, unknown>): { session: B2CNewSession } | { error: string } {
+  const t = (k: string) => (typeof v[k] === "string" ? (v[k] as string).replace(/\s+/g, " ").trim() : "");
+  const problems: string[] = [];
+  const program = t("program");
+  const cohort = t("cohort");
+  const session = t("session");
+  if (!program) problems.push("the course name");
+  if (!cohort) problems.push("the cohort");
+  if (!session) problems.push("the session name");
+  if (problems.length) return { error: `Add ${problems.join(", ")}.` };
+  for (const [label, x] of [["Course name", program], ["Cohort", cohort], ["Session", session], ["Location", t("location")]] as const) if (x.length > 200) return { error: `${label} is over 200 characters.` };
+  const format = t("format") as B2CFormat;
+  if (!B2C_FORMATS.includes(format)) return { error: "Choose Online or Offline." };
+  const day = Number(t("day_number"));
+  if (!Number.isInteger(day) || day < 1 || day > 100) return { error: "The day number must be a whole number from 1 to 100." };
+  const date = cellDate(t("date"));
+  if (!date || date < "2020-01-01" || date > "2100-12-31") return { error: "Choose the date." };
+  const start = cellTime(t("start_time"));
+  const end = cellTime(t("end_time"));
+  if (!start || !end) return { error: "Choose the start and end time." };
+  if (end <= start) return { error: "The end time must be after the start time." };
+  const location = optional(t("location"));
+  const link = cleanMeetingLink(t("meeting_link"));
+  if ("error" in link) return link;
+  if (format === "offline" && !location) return { error: "Add the location of an offline session." };
+  return {
+    session: { program, cohort, format, day_number: day, session, date, start_time: start, end_time: end, location: format === "online" ? (location ?? "Online") : location, meeting_link: format === "online" ? link.link : null },
   };
 }

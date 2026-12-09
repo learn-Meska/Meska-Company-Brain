@@ -19,7 +19,9 @@ export const ACCESS: Record<Team, AccessDef[]> = {
     { key: "te.dashboard", label: "View dashboard", hint: "See every training and its status" },
     { key: "te.assign", label: "Assign trainers", hint: "Request trainings, assign and reassign trainers" },
     { key: "te.edit", label: "Edit trainings", hint: "Change dates, times, location and client contact" },
+    { key: "te.location", label: "Edit location & Zoom link", hint: "Change only the location and the Zoom link of any upcoming training day or B2C session" },
     { key: "te.cancel", label: "Cancel trainings", hint: "Cancel one day or a whole training" },
+    { key: "te.certificates", label: "Manage certificates", hint: "Create, check and send the certificates of any training. Counts only where it is ticked, even for admins" },
     { key: "te.audio", label: "Upload session audio", hint: "Add audio recordings to any confirmed training day once it has started, even after it's delivered" },
     { key: "te.find", label: "Find a trainer & calendar", hint: "Search free trainers and see the calendar" },
     { key: "te.trainers", label: "Manage trainer profiles", hint: "Create and edit profiles, scores, photo/CV, invite trainers" },
@@ -45,6 +47,11 @@ export const ACCESS: Record<Team, AccessDef[]> = {
     { key: "content.submit", label: "Submit content", hint: "Send the content to trainers; members need a content admin's approval first" },
     { key: "content.emails", label: "Get emails", hint: "New deal and content emails" },
   ],
+};
+
+// Ready-made sets of accesses, picked with one click on the access form (the ticks can still be changed after).
+export const ACCESS_PRESETS: Partial<Record<Team, { label: string; keys: string[] }[]>> = {
+  approver: [{ label: "Operations Coordinator", keys: ["te.dashboard", "te.find", "te.audio", "te.certificates", "te.location"] }],
 };
 
 const ALL_KEYS = TEAMS.flatMap((t) => ACCESS[t].map((a) => a.key));
@@ -114,6 +121,10 @@ export function hasAccess(u: Actor, key: string) {
   if (u.real_role === "admin") return true;
   return (u.team_admin_of ?? []).includes(team) || (u.permissions ?? []).includes(key);
 }
+
+// Certificates stay with the people they were given to: the "Manage certificates" tick counts only where it was
+// ticked (never implied for company or portal admins), on top of the managers list in settings.certificates.
+export const tickedCertificates = (u: Pick<Actor, "permissions">) => (u.permissions ?? []).includes("te.certificates");
 
 export const hasAnyAccess = (u: Actor, ...keys: string[]) => keys.some((k) => hasAccess(u, k));
 

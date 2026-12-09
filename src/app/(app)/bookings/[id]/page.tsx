@@ -22,6 +22,9 @@ import { editsGrowthTraining, seesDealOf } from "@/lib/team-people";
 import { TeamFeedbackCard } from "@/components/team-feedback";
 import { CertificatesCard } from "@/components/certificates";
 import { managesCertificates } from "@/lib/certificates";
+import { LocationCard } from "@/components/location-card";
+import { editsLocation, whereEditable } from "@/lib/location-edit";
+import { setTrainingLocation } from "../location-actions";
 import { seesTeamFeedback } from "@/lib/team-feedback";
 import { ChangeRequestBanner, ChangeRequestSection } from "@/components/change-requests";
 import { trainingChangeRequests } from "@/lib/change-requests";
@@ -110,6 +113,10 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
       <ChangeRequestSection bookingId={b.id} data={changes} viewer={viewer} canChangeItself={canChange || canCancel} />
 
       {seesTeamFeedback(me.role) && b.status !== "cancelled" && <TeamFeedbackCard booking={b} me={me} />}
+
+      {editsLocation(me) && whereEditable(b, todayISO()) && (
+        <LocationCard id={b.id} location={b.location} meetingLink={b.meeting_link ?? null} action={setTrainingLocation} many={days.length > 1} noun="day" />
+      )}
 
       {b.status !== "cancelled" && (await managesCertificates(me)) && <CertificatesCard booking={b} />}
 

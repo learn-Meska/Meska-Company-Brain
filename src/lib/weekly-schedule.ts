@@ -12,6 +12,7 @@ export type ScheduleItem = {
   title: string; // "EBI – Investment Banking Teams — Day 2" or "AI Copilot Diploma W16 — Session 3"
   client?: string | null; // the company, for the trainer of a B2B day only
   where: string | null;
+  link?: string | null;
   role: "trainer" | "cofacilitator" | "shadower";
   status: string; // confirmed | awaiting_trainer
   with?: string[]; // the others on the day ("Co-facilitator: Sara", "Trainer: Hesham")
@@ -48,6 +49,7 @@ export function weeklySchedule(name: string, items: ScheduleItem[], week: { from
       const lines = [
         `${esc(fmtDate(i.date, { weekday: "long", day: "numeric", month: "long" }))} · ${fmtTime(i.start)} – ${fmtTime(i.end)}`,
         `Location: ${esc(i.where || "To be confirmed")}`,
+        ...(i.link ? [`Zoom: <a href="${esc(i.link)}">${esc(i.link)}</a>`] : []),
         ...(i.client ? [`Client: ${esc(i.client)}`] : []),
         `${i.kind === "b2b" ? "Corporate training" : "B2C course"} · your role: ${ROLE[i.role]}`,
         ...(i.with ?? []).map(esc),
