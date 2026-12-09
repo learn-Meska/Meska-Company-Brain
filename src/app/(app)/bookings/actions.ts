@@ -10,7 +10,7 @@ import { esc, siteUrl } from "@/lib/email";
 import { trainingIcs } from "@/lib/ics";
 import { cairoStart, fmtDate, fmtTime, friendlyError, isUuid, nowTimeCairo, slotsFor, todayISO, trainerTitle } from "@/lib/format";
 import { isSupportRole, MAX_SHADOWERS, SUPPORT, SUPPORT_ROLES, supportCols, type SupportRole } from "@/lib/phase";
-import { isBooked, supportError, supportIsPast, supportLines, supportNames, supportOf, tellSupport } from "@/lib/support";
+import { supportError, supportIsPast, supportLines, supportNames, supportOf, tellSupport } from "@/lib/support";
 import { assignableTrainers, trainerStatusesFor } from "@/lib/availability";
 import { searchTrainers } from "@/lib/search";
 import { getSetting } from "@/lib/scoring";
@@ -690,12 +690,8 @@ export async function editBooking(fd: FormData) {
   const trainerChanged = trainerId !== b.trainer_id;
   const clashRole = trainerId ? SUPPORT_ROLES.find((r) => supportOf(b, r).includes(trainerId)) : undefined;
   if (clashRole) return { error: `That trainer is the ${SUPPORT[clashRole].label.toLowerCase()} of this day. Remove them from that first.` };
-  // A co-facilitator or shadower who is booked at the new date or time comes off the day; they and the team are told.
+  // Co-facilitators and shadowers stay on the day even if they're on another training at the new time.
   const dropped: { role: SupportRole; id: string }[] = [];
-  if (timeChanged)
-    for (const r of SUPPORT_ROLES)
-      for (const who of supportOf(b, r))
-        if (await isBooked(who, { id: b.id, date: next.date, slots: slotsFor(next.start_time, next.end_time) })) dropped.push({ role: r, id: who });
   const isDropped = (r: SupportRole, who: string) => dropped.some((d) => d.role === r && d.id === who);
   const people = await supportNames([b]);
 

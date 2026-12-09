@@ -162,14 +162,18 @@ describe("shadowers", () => {
     expect(h.notified).toContainEqual({ to: ["senior@example.com"], title: "You're shadowing: AI in HR — Day 2" });
     expect(h.audits.filter((a) => a === "shadower_assigned")).toHaveLength(2);
   });
-  it("refuses an inactive trainer, the trainer, or a booked shadower, and saves nothing", async () => {
+  it("refuses an inactive trainer or the trainer, and saves nothing", async () => {
     needs();
     for (const [trainerId, shadowerIds, why] of [[TRAINER, [SHADOW, OFF], /can't be the shadower/], [SHADOW, [SHADOW], /two roles/]] as const)
       expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId, shadowerIds: [...shadowerIds] }])).toEqual({ error: expect.stringMatching(why) });
-    h.fake.tables.booking_locks = [{ trainer_id: SHADOW, date: FUTURE, slot: "morning", booking_id: "other" }];
-    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerIds: [SENIOR, SHADOW] }])).toEqual({ error: expect.stringMatching(/already booked/) });
     expect(row(NEXT_DAY)).toMatchObject({ status: "needs_trainer", trainer_id: null });
     expect(h.notified).toEqual([]);
+  });
+  it("takes a shadower who is already on another training at the same time", async () => {
+    needs();
+    h.fake.tables.booking_locks = [{ trainer_id: SHADOW, date: FUTURE, slot: "morning", booking_id: "other" }];
+    expect(await assignTrainer([{ bookingId: NEXT_DAY, trainerId: TRAINER, shadowerIds: [SENIOR, SHADOW] }])).toEqual({ ok: expect.stringMatching(/^Assigned/) });
+    expect(row(NEXT_DAY)).toMatchObject({ trainer_id: TRAINER, shadower_ids: [SENIOR, SHADOW] });
   });
   it("can be added one by one and removed one by one, and each is told", async () => {
     expect(await addShadow(LAST_DAY, SHADOW)).toEqual({ ok: expect.stringMatching(/Shadow One will shadow/) });
@@ -196,13 +200,13 @@ describe("shadowers", () => {
       await expect(addShadow(LAST_DAY, SHADOW)).rejects.toThrow(/REDIRECT/);
     }
   });
-  it("only the one booked at the new time comes off a day that moves, and is told", async () => {
+  it("shadowers stay on a day that moves, even one booked at the new time, and are told", async () => {
     Object.assign(row(LAST_DAY) as object, { shadower_ids: [SHADOW, SENIOR] });
     h.fake.tables.booking_locks = [{ trainer_id: SHADOW, date: "2099-03-01", slot: "morning", booking_id: "other" }];
     h.free = [{ id: TRAINER }];
     expect(await editBooking(form({ id: LAST_DAY, date: "2099-03-01", start: "10:00", end: "15:00", location: "Cairo" }))).toEqual({ ok: expect.stringMatching(/^Saved/) });
-    expect(row(LAST_DAY)).toMatchObject({ shadower_ids: [SENIOR], trainer_id: TRAINER });
-    expect(h.notified).toContainEqual({ to: ["shadow@example.com"], title: "You're no longer shadowing: AI in HR — Day 3" });
+    expect(row(LAST_DAY)).toMatchObject({ shadower_ids: [SHADOW, SENIOR], trainer_id: TRAINER });
+    expect(h.notified).toContainEqual({ to: ["shadow@example.com"], title: "Updated, you're shadowing: AI in HR — Day 3" });
     expect(h.notified).toContainEqual({ to: ["senior@example.com"], title: "Updated, you're shadowing: AI in HR — Day 3" });
   });
   it("an Active trainer can be co-facilitator or shadower, but not both on one day", async () => {

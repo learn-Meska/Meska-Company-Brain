@@ -35,16 +35,15 @@ export function supportLines(b: Who, names: Map<string, string>): [string, strin
 // record, without emailing anyone.
 export const supportIsPast = (b: { date: string; finished_at?: string | null }) => !!b.finished_at || b.date < todayISO();
 
-// Why this trainer can't take the role, or null. `others` are everyone else on the day. Being booked is
-// checked here for a clear message; the database refuses it as well.
-export async function supportError(d: { id: string; date: string; slots: string[] }, role: SupportRole, id: string, others: (string | null)[]) {
+// Why this trainer can't take the role, or null. `others` are everyone else on the day. Being on another training
+// at the same time doesn't stop it: Training Excellence may add any trainer (the screens say so).
+export async function supportError(_d: { id: string; date: string; slots: string[] }, role: SupportRole, id: string, others: (string | null)[]) {
   const { label, fits, who } = SUPPORT[role];
   if (others.includes(id)) return "One person can't have two roles on the same day.";
   const { data } = await db().from("trainers").select("full_name, active, phase").eq("id", id).maybeSingle();
   const t = data as { full_name: string; active: boolean; phase: string } | null;
   if (!t) return `Choose the ${label.toLowerCase()} again.`;
   if (!fits(t)) return `${t.full_name} can't be the ${label.toLowerCase()}. ${who}`;
-  if (await isBooked(id, d)) return `${t.full_name} is already booked at that time.`;
   return null;
 }
 

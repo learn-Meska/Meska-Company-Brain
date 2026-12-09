@@ -63,14 +63,24 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
     ? await Promise.all([trainerStatusesFor([{ id: b.id, date: b.date, start: b.start_time.slice(0, 5), end: b.end_time.slice(0, 5) }]), supportNames([b])])
     : [null, new Map<string, string>()];
   const onDay = [b.trainer_id, ...helpers(b)];
+  // Where someone already is at this time, so they can still be added with a note.
+  const busy = new Map<string, string>();
+  if (canPickSupport) {
+    const { data: locks } = await db().from("booking_locks").select("trainer_id, booking_id, bookings(program_name, day_number)").eq("date", b.date).in("slot", b.slots).neq("booking_id", b.id);
+    for (const l of (locks ?? []) as unknown as { trainer_id: string; bookings: { program_name: string; day_number: number } | null }[])
+      if (l.bookings) busy.set(l.trainer_id, `${l.bookings.program_name} — Day ${l.bookings.day_number}`);
+  }
   const supportRole = (role: SupportRole) => {
     const ids = supportOf(b, role);
     return {
       current: ids.map((id) => ({ id, name: people.get(id) ?? SUPPORT[role].label })),
       // a shadower can't be added twice; the co-facilitator's own name stays in their dropdown
       options: (statuses?.trainers ?? [])
-        .filter((t) => t.canSupport[role] && ((!SUPPORT[role].many && ids.includes(t.id)) || !onDay.includes(t.id)) && statuses!.days[0].status[t.id] !== "booked")
-        .map((t) => ({ id: t.id, full_name: t.full_name, note: statuses!.days[0].status[t.id] === "free" ? "available" : "availability not added" })),
+        .filter((t) => t.canSupport[role] && ((!SUPPORT[role].many && ids.includes(t.id)) || !onDay.includes(t.id)))
+        .map((t) => {
+          const st = statuses!.days[0].status[t.id];
+          return { id: t.id, full_name: t.full_name, note: st === "booked" ? `also on ${busy.get(t.id) ?? "another training"} at this time` : st === "free" ? "available" : "availability not added" };
+        }),
     };
   };
   // In the Edit training box when it's shown and editable; on its own otherwise.

@@ -23,7 +23,7 @@ export function SupportCard({ bookingId, roles, past = false, embedded = false }
       <p className="mb-3 text-xs text-muted">
         {past
           ? "This day already happened. Changes here only update the record (calendar, trainer profiles, shadowing count). Nobody is emailed."
-          : "Both optional. Only trainers who aren't booked at this time. They're emailed, and it shows on the calendar."}
+          : "Both optional. Any active trainer, even one already on another training at this time. They're emailed, and it shows on the calendar."}
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         <div>

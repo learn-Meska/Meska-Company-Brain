@@ -19,6 +19,7 @@ const t12 = (t: string) => {
 };
 
 const OPTION_NOTE: Record<TrainerDayStatus, string> = { free: "available", booked: "booked", unavailable: "availability not added" };
+const SUPPORT_NOTE: Record<TrainerDayStatus, string> = { free: "available", booked: "already booked at this time", unavailable: "availability not added" };
 const ORDER: Record<TrainerDayStatus, number> = { free: 0, unavailable: 1, booked: 2 };
 
 // The message next to a day's dropdown, once a trainer is picked.
@@ -79,14 +80,12 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
     setSupport((s) => ({ ...s, [`${r}:${d.id}`]: [...new Set(ids.filter(Boolean))] }));
   };
   const others = (d: Day, r: SupportRole) => [pick[d.id] ?? "", ...SUPPORT_ROLES.filter((x) => x !== r).flatMap((x) => supportOf(d, x))];
-  // Who may take the role on this day: allowed to, not booked then, no other role on the day.
+  // Who may take the role on this day: allowed to and no other role on the day. Someone on another training at
+  // the same time can still be added (shown as "already booked at this time").
   const supportOptions = (d: Day, r: SupportRole) =>
-    data.trainers.filter((t) => (t.canSupport[r] || saved(d, r).includes(t.id)) && d.status[t.id] !== "booked" && !others(d, r).includes(t.id)).sort((a, b) => a.full_name.localeCompare(b.full_name));
-  // Nobody can be in two places, or two roles, at the same time.
-  const personClash = (d: Day, r: SupportRole, s: string) => {
-    const there = (o: Day) => !!pick[o.id] && (pick[o.id] === s || SUPPORT_ROLES.some((x) => supportOf(o, x).includes(s)));
-    return d.status[s] === "booked" || others(d, r).includes(s) || data.days.some((o) => o.id !== d.id && sameTimeClash(o, d) && there(o));
-  };
+    data.trainers.filter((t) => (t.canSupport[r] || saved(d, r).includes(t.id)) && !others(d, r).includes(t.id)).sort((a, b) => a.full_name.localeCompare(b.full_name));
+  // Nobody can have two roles on the same day (being on another training at the same time is allowed).
+  const personClash = (d: Day, r: SupportRole, s: string) => others(d, r).includes(s);
   const supportClash = (d: Day, r: SupportRole) => supportOf(d, r).some((s) => personClash(d, r, s));
   const picked = data.days.filter((d) => pick[d.id]);
   const blocked = picked.filter((d) => d.status[pick[d.id]] === "booked" || clashWith(d) || SUPPORT_ROLES.some((r) => supportClash(d, r)));
@@ -180,12 +179,12 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
                         <select id={`cofacilitator-${d.id}`} className="input w-full py-1.5" value={value} onChange={(e) => setRole(d, "cofacilitator", [e.target.value])}>
                           <option value="">{list.length || value ? "No co-facilitator" : "Nobody is free at this time"}</option>
                           {list.map((o) => (
-                            <option key={o.id} value={o.id}>{o.full_name} — {OPTION_NOTE[d.status[o.id]]}</option>
+                            <option key={o.id} value={o.id}>{o.full_name} — {SUPPORT_NOTE[d.status[o.id]]}</option>
                           ))}
                           {/* keeps the choice visible when it stopped fitting, next to why */}
                           {value && !list.some((o) => o.id === value) && <option value={value}>{name.get(value)?.full_name ?? SUPPORT.cofacilitator.label}</option>}
                         </select>
-                        {supportClash(d, "cofacilitator") && <span className="mt-1 inline-block rounded-full bg-bad-bg px-2.5 py-1 text-xs font-medium text-bad">Already on a training, or has another role, at this time</span>}
+                        {supportClash(d, "cofacilitator") && <span className="mt-1 inline-block rounded-full bg-bad-bg px-2.5 py-1 text-xs font-medium text-bad">Has another role on this day</span>}
                       </div>
                     );
                   })()}
@@ -208,10 +207,10 @@ export function AssignPanel({ bookingId, samePref }: { bookingId: string; samePr
                         <select id={`shadower-${d.id}`} className="input w-full py-1.5" value="" disabled={!list.length || ids.length >= MAX_SHADOWERS} onChange={(e) => setRole(d, "shadower", [...ids, e.target.value])}>
                           <option value="">{!list.length ? (ids.length ? "Nobody else is free at this time" : "Nobody is free at this time") : ids.length ? "Add another shadower…" : "Add a shadower…"}</option>
                           {list.map((o) => (
-                            <option key={o.id} value={o.id}>{o.full_name} — {OPTION_NOTE[d.status[o.id]]}</option>
+                            <option key={o.id} value={o.id}>{o.full_name} — {SUPPORT_NOTE[d.status[o.id]]}</option>
                           ))}
                         </select>
-                        {supportClash(d, "shadower") && <span className="mt-1 inline-block rounded-full bg-bad-bg px-2.5 py-1 text-xs font-medium text-bad">A shadower in red is already on a training, or has another role, at this time</span>}
+                        {supportClash(d, "shadower") && <span className="mt-1 inline-block rounded-full bg-bad-bg px-2.5 py-1 text-xs font-medium text-bad">A shadower in red has another role on this day</span>}
                       </div>
                     );
                   })()}
