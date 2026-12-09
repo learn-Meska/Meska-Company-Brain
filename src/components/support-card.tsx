@@ -12,7 +12,22 @@ const Options = ({ list }: { list: SupportOption[] }) =>
 
 // Training Excellence (te.assign): choose, change or remove the optional co-facilitator of one day, and add or
 // remove its shadowers. `embedded` shows it inside the Edit training box instead of as its own card.
-export function SupportCard({ bookingId, roles, past = false, embedded = false }: { bookingId: string; roles: Record<SupportRole, Role>; past?: boolean; embedded?: boolean }) {
+// `action` and `noun` let a B2C session use the same card (setB2CSupport, "session").
+export function SupportCard({
+  bookingId,
+  roles,
+  past = false,
+  embedded = false,
+  action = setSupport,
+  noun = "day",
+}: {
+  bookingId: string;
+  roles: Record<SupportRole, Role>;
+  past?: boolean;
+  embedded?: boolean;
+  action?: typeof setSupport;
+  noun?: "day" | "session";
+}) {
   const co = roles.cofacilitator;
   const coNow = co.current[0] ?? null;
   const coList = coNow && !co.options.some((o) => o.id === coNow.id) ? [{ id: coNow.id, full_name: coNow.name, note: "" }, ...co.options] : co.options;
@@ -22,14 +37,14 @@ export function SupportCard({ bookingId, roles, past = false, embedded = false }
       {embedded ? <h3 className="mb-1 font-semibold text-ds-heading">Co-facilitator and shadowers</h3> : <h2 className="h2 mb-1">Co-facilitator and shadowers</h2>}
       <p className="mb-3 text-xs text-muted">
         {past
-          ? "This day already happened. Changes here only update the record (calendar, trainer profiles, shadowing count). Nobody is emailed."
+          ? `This ${noun} already happened. Changes here only update the record (calendar, trainer profiles, shadowing count). Nobody is emailed.`
           : "Both optional. Any active trainer, even one already on another training at this time. They're emailed, and it shows on the calendar."}
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         <div>
           <label className="label" htmlFor="cofacilitator">{SUPPORT.cofacilitator.label}</label>
           {coList.length ? (
-            <Form key={coNow?.id ?? "none"} action={setSupport} className="flex flex-wrap items-center gap-2">
+            <Form key={coNow?.id ?? "none"} action={action} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="id" value={bookingId} />
               <input type="hidden" name="role" value="cofacilitator" />
               <select id="cofacilitator" name="trainer" defaultValue={coNow?.id ?? ""} className="input w-full sm:w-60">
@@ -50,7 +65,7 @@ export function SupportCard({ bookingId, roles, past = false, embedded = false }
             <ul className="mb-2 space-y-1">
               {sh.current.map((s) => (
                 <li key={s.id}>
-                  <Form action={setSupport} className="flex items-center gap-2 text-sm">
+                  <Form action={action} className="flex items-center gap-2 text-sm">
                     <input type="hidden" name="id" value={bookingId} />
                     <input type="hidden" name="role" value="shadower" />
                     <input type="hidden" name="op" value="remove" />
@@ -63,7 +78,7 @@ export function SupportCard({ bookingId, roles, past = false, embedded = false }
             </ul>
           )}
           {sh.options.length ? (
-            <Form key={sh.current.map((s) => s.id).join(",") || "none"} action={setSupport} className="flex flex-wrap items-center gap-2">
+            <Form key={sh.current.map((s) => s.id).join(",") || "none"} action={action} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name="id" value={bookingId} />
               <input type="hidden" name="role" value="shadower" />
               <input type="hidden" name="op" value="add" />

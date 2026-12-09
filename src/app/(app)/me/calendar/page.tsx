@@ -33,21 +33,26 @@ export default async function MyCalendarPage({ searchParams }: PageProps<"/me/ca
   const { data: helped } = me.trainer_id
     ? await db().from("bookings").select(BOOKING_SELECT).or(supportFilter(me.trainer_id)).in("status", ["needs_trainer", "awaiting_trainer", "confirmed"]).gte("date", grid.from).lte("date", grid.to).order("start_time")
     : { data: [] };
+  // B2C sessions they co-facilitate or shadow: shown with a label, never opened
+  const { data: b2cHelped } = me.trainer_id
+    ? await db().from("b2c_sessions").select(B2C_CARD_SELECT).or(supportFilter(me.trainer_id)).in("status", ["needs_trainer", "awaiting_trainer", "confirmed"]).gte("date", grid.from).lte("date", grid.to).order("start_time")
+    : { data: [] };
+  const b2cWatch = (b2cHelped ?? []) as B2CCard[];
   const own = (data ?? []) as BookingRow[];
   const watch = (helped ?? []) as BookingRow[];
   // day id -> what they do there
-  const helping = new Map(watch.map((b) => [b.id, SUPPORT[supportRole(b, me.trainer_id!) ?? "shadower"].badge as string]));
+  const helping = new Map([...watch, ...b2cWatch].map((b) => [b.id, SUPPORT[supportRole(b, me.trainer_id!) ?? "shadower"].badge as string]));
   return (
     <MonthCalendar
       grid={grid}
       bookings={[...own, ...watch].sort((a, b) => a.start_time.localeCompare(b.start_time))}
       href={(b) => (helping.has(b.id) ? null : `/me/bookings/${b.id}`)}
       helping={helping}
-      people={await supportNames([...own, ...watch])}
+      people={await supportNames([...own, ...watch, ...b2cWatch])}
       title={(b) => trainerTitle(b)}
       showTrainer={false}
       sessionHref={(x) => b2cHref(me, x)}
-      sessions={(b2c ?? []) as B2CCard[]}
+      sessions={[...((b2c ?? []) as B2CCard[]), ...b2cWatch.filter((x) => x.trainer_id !== me.trainer_id)]}
       b2cQr
       siteUrl={siteUrl()}
       qs={(mo) => `/me/calendar?m=${mo}`}

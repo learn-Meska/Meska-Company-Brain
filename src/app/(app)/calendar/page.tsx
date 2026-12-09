@@ -53,7 +53,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   let sessions: B2CCard[] = [];
   if (seg !== "b2b") {
     let sq = db().from("b2c_sessions").select(B2C_CARD_SELECT).gte("date", grid.from).lte("date", grid.to).neq("status", "cancelled").order("start_time");
-    if (picked) sq = sq.eq("trainer_id", picked);
+    if (picked) sq = sq.or(`trainer_id.eq.${picked},${supportFilter(picked)}`);
     const { data: b2c, error: b2cErr } = await sq;
     if (b2cErr) console.error("[calendar] b2c_sessions", b2cErr.message);
     sessions = (b2c ?? []) as B2CCard[];
