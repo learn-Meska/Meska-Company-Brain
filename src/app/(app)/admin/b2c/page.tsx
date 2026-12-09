@@ -55,12 +55,12 @@ export default async function B2CPage() {
       <PageHeader
         kicker="B2C"
         title={<>Add B2C data</>}
-        lead={<>Create a session here, or upload the {B2C_SHEET} Excel sheet for many at once. The file is checked against the template first; after you upload it, every session shows on the calendar as a B2C training. Uploading the sheet again updates the sessions already there.</>}
+        lead={<>Create a cohort here (choose the number of sessions, then each session&apos;s title, date, time and trainer), or upload the {B2C_SHEET} Excel sheet for many at once. The file is checked against the template first; after you upload it, every session shows on the calendar as a B2C training. Uploading the sheet again updates the sessions already there.</>}
       />
       <section className="card space-y-4">
         <div>
-          <h2 className="text-base font-semibold text-ds-heading">Create a session</h2>
-          <p className="text-sm text-muted">One session at a time, without a sheet. It shows on the calendar right away; a trainer you pick is emailed to confirm.</p>
+          <h2 className="text-base font-semibold text-ds-heading">Create a cohort</h2>
+          <p className="text-sm text-muted">A whole cohort without a sheet: choose the number of sessions, then each session&apos;s title, date, time and trainer. They show on the calendar right away; trainers you pick are emailed to confirm.</p>
         </div>
         <B2CCreateForm trainers={(active ?? []) as { id: string; full_name: string }[]} cohorts={[...lastDay.values()]} />
       </section>

@@ -260,3 +260,31 @@ export function readB2CSession(v: Record<string, unknown>): { session: B2CNewSes
     session: { program, cohort, format, day_number: day, session, date, start_time: start, end_time: end, location: format === "online" ? (location ?? "Online") : location, meeting_link: format === "online" ? link.link : null },
   };
 }
+
+// A whole cohort created by hand: the course, cohort, format and place are shared, and each session has its own
+// title, date, time and (optional) trainer. A cohort always has several sessions. They are numbered in date order
+// from `first_day` (1 for a new cohort, or the day after the last one when adding to a cohort).
+export const B2C_COHORT_MIN = 2;
+export const B2C_COHORT_MAX = 60;
+export type B2CCohortRow = { session: string; date: string; start_time: string; end_time: string; trainer: string };
+export function readB2CCohort(
+  shared: Record<string, unknown>,
+  rows: B2CCohortRow[],
+): { sessions: (B2CNewSession & { trainer: string | null })[] } | { error: string } {
+  if (rows.length < B2C_COHORT_MIN) return { error: `A cohort has at least ${B2C_COHORT_MIN} sessions. Choose the number of sessions.` };
+  if (rows.length > B2C_COHORT_MAX) return { error: `A cohort has at most ${B2C_COHORT_MAX} sessions.` };
+  const first = Number(typeof shared.first_day === "string" ? shared.first_day : shared.first_day ?? 1);
+  if (!Number.isInteger(first) || first < 1 || first + rows.length - 1 > 100) return { error: "The first day number must be a whole number, and the last day can't go past 100." };
+  const read: (B2CNewSession & { trainer: string | null })[] = [];
+  for (const [i, r] of rows.entries()) {
+    const one = readB2CSession({ ...shared, ...r, day_number: String(first) });
+    if ("error" in one) return { error: `Session ${i + 1}: ${one.error}` };
+    read.push({ ...one.session, trainer: r.trainer.trim() || null });
+  }
+  const order = read.map((s, i) => ({ s, i })).sort((a, b) => (a.s.date + a.s.start_time).localeCompare(b.s.date + b.s.start_time) || a.i - b.i);
+  for (let k = 1; k < order.length; k++) {
+    const [a, b] = [order[k - 1], order[k]];
+    if (a.s.date === b.s.date && b.s.start_time < a.s.end_time) return { error: `Sessions ${a.i + 1} and ${b.i + 1} overlap on the same day. Change one of their times.` };
+  }
+  return { sessions: order.map(({ s }, k) => ({ ...s, day_number: first + k })) };
+}
