@@ -50,10 +50,11 @@ export const ACCESS: Record<Team, AccessDef[]> = {
   ],
 };
 
-// Ready-made sets of accesses, picked with one click on the access form (the ticks can still be changed after).
-export const ACCESS_PRESETS: Partial<Record<Team, { label: string; keys: string[] }[]>> = {
-  approver: [{ label: "Operations Coordinator", keys: ["te.dashboard", "te.find", "te.audio", "te.certificates", "te.location"] }],
-};
+// The Operations Coordinator: a role of its own (not a portal, no levels, no ticks, no emails) with a fixed set of
+// Training Excellence accesses: the dashboard, Find a trainer & calendar, session audio, certificates and the
+// location & Zoom link of upcoming days.
+export const OPERATIONS_LABEL = "Operations Coordinator";
+export const OPERATIONS_ACCESS = ["te.dashboard", "te.find", "te.audio", "te.certificates", "te.location"] as const;
 
 const ALL_KEYS = TEAMS.flatMap((t) => ACCESS[t].map((a) => a.key));
 export const portalOf = (key: string): Team | null => TEAMS.find((t) => ACCESS[t].some((a) => a.key === key)) ?? null;
@@ -114,6 +115,7 @@ export function visibleOwners(u: Actor, people: Member[]): string[] | null {
 // Does this login, in the view it's using now, have this access?
 export function hasAccess(u: Actor, key: string) {
   if (u.role === "admin") return true;
+  if (u.role === "operations") return (OPERATIONS_ACCESS as readonly string[]).includes(key);
   // "Follow every training" (the Growth director) also reads every content request, without writing.
   if (key === "content.view" && u.role === "growth") return hasAccess(u, "growth.oversee");
   const team = portalOf(key);
@@ -125,7 +127,8 @@ export function hasAccess(u: Actor, key: string) {
 
 // Certificates stay with the people they were given to: the "Manage certificates" tick counts only where it was
 // ticked (never implied for company or portal admins), on top of the managers list in settings.certificates.
-export const tickedCertificates = (u: Pick<Actor, "permissions">) => (u.permissions ?? []).includes("te.certificates");
+// The Operations Coordinator view has it by its role.
+export const tickedCertificates = (u: Pick<Actor, "permissions"> & { role?: string }) => u.role === "operations" || (u.permissions ?? []).includes("te.certificates");
 
 // The Transcripts page: Training Excellence's dashboard access, or "View transcripts" in Content. The Content tick
 // works in whichever view its holder is using (it is only a read of the transcript PDFs).
@@ -237,6 +240,8 @@ export function homePath(u: Actor & { trainer_id?: string | null }): string {
     case "content":
       if (has("content.view")) return "/content";
       break;
+    case "operations":
+      return "/dashboard";
   }
   if (ledTeam(u) || leaderTeam(u)) return "/team";
   return u.trainer_id ? "/me" : "/no-access";
@@ -250,13 +255,16 @@ export function followsEverything(u: { roles?: string[] | null; team_admin_of?: 
 
 // Whether someone in this role gets the team's bell and email messages.
 export function getsEmails(u: { team_admin_of?: string[] | null; permissions?: string[] | null }, role: string) {
+  if (role === "operations") return false;
   if (!isTeam(role)) return true;
   const key = ACCESS[role].find((a) => a.key.endsWith(".emails"))!.key;
   return (u.team_admin_of ?? []).includes(role) || (u.permissions ?? []).includes(key);
 }
 
-export type Category = Team | "admin";
-export const isCategory = (v: unknown): v is Category => v === "admin" || isTeam(v);
+// A category is what Team & access gives someone: a portal, the Operations Coordinator role, or company admin.
+export type Category = Team | "operations" | "admin";
+export const isCategory = (v: unknown): v is Category => v === "admin" || v === "operations" || isTeam(v);
+export const CATEGORY_LABEL: Record<Category, string> = { ...TEAM_LABEL, operations: OPERATIONS_LABEL, admin: "Company admin" };
 
 type Access = { roles: string[]; team_admin_of: string[]; team_leader_of: string[]; reports_to: Record<string, string>; permissions: string[] };
 type AccessInput = { roles?: string[] | null; team_admin_of?: string[] | null; team_leader_of?: string[] | null; reports_to?: Record<string, string> | null; permissions?: string[] | null };
@@ -272,7 +280,7 @@ function tidy(roles: string[], admins: string[], leaders: string[], reportsTo: R
 // `level` also accepts the older true/false "portal admin" flag. A member is assigned to `leaderId`.
 export function applyCategory(cur: AccessInput, category: Category, picked: string[], level: Level | boolean, leaderId?: string | null): Access {
   const roles = [...new Set([...(cur.roles ?? []), category])];
-  if (category === "admin") return tidy(roles, cur.team_admin_of ?? [], cur.team_leader_of ?? [], cur.reports_to, cur.permissions ?? []);
+  if (category === "admin" || category === "operations") return tidy(roles, cur.team_admin_of ?? [], cur.team_leader_of ?? [], cur.reports_to, cur.permissions ?? []);
   const lv: Level = level === true ? "admin" : level === false ? "member" : level;
   const without = (list: string[] | null | undefined) => (list ?? []).filter((t) => t !== category);
   const admins = lv === "admin" ? [...without(cur.team_admin_of), category] : without(cur.team_admin_of);

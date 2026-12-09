@@ -239,7 +239,7 @@ export async function deleteB2CFile(fd: FormData): Promise<{ error: string } | {
 // The location and Zoom link of a session, or of every upcoming session of its cohort ("all").
 // Its trainer, co-facilitator and shadowers are told by email.
 export async function setB2CLocation(fd: FormData): Promise<{ error: string } | { ok: string }> {
-  const me = await requireRole("admin", "approver");
+  const me = await requireRole("admin", "approver", "operations");
   if (!editsLocation(me)) return { error: "You can't change the location." };
   const id = String(fd.get("id") ?? "");
   if (!isUuid(id)) return { error: "Session not found." };

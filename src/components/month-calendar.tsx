@@ -114,7 +114,7 @@ export function MonthCalendar({
   sessions?: B2CCard[];
   // where a B2C card opens (its ticket); null when this viewer can only look at it
   sessionHref?: (x: B2CCard) => string | null;
-  // show the feedback QR download on upcoming confirmed B2C sessions (booking team, or the trainer's own calendar)
+  // show the feedback QR download on upcoming B2C sessions that aren't cancelled (booking team, or the trainer's own calendar)
   b2cQr?: boolean;
   // the site's address, for the feedback link on those cards
   siteUrl?: string;

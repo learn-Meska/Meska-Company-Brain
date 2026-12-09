@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Form, Submit, type ActionResult } from "@/components/form";
-import { AwardIcon, CheckIcon, PenIcon, ShieldIcon, TrendIcon } from "@/components/icons";
-import { ACCESS, ACCESS_PRESETS, type Level, type Team } from "@/lib/team-access";
+import { AwardIcon, BriefcaseIcon, CheckIcon, PenIcon, ShieldIcon, TrendIcon } from "@/components/icons";
+import { ACCESS, OPERATIONS_ACCESS, type Category, type Level, type Team } from "@/lib/team-access";
 
 const LEVEL_CHOICES: { value: Level; label: string; blurb: string }[] = [
   { value: "admin", label: "Portal admin", blurb: "Every access, creates accounts, sees every deal" },
@@ -12,12 +12,13 @@ const LEVEL_CHOICES: { value: Level; label: string; blurb: string }[] = [
   { value: "member", label: "Member", blurb: "Assigned to a team leader, sees their own deals" },
 ];
 
-export type Category = Team | "admin";
+export type { Category };
 
 const CATEGORIES: { value: Category; label: string; blurb: string; icon: ReactNode }[] = [
   { value: "approver", label: "Training Excellence", blurb: "Books trainers and follows every training", icon: <AwardIcon /> },
   { value: "growth", label: "Growth", blurb: "Sends new deals and follows their bookings", icon: <TrendIcon /> },
   { value: "content", label: "Content", blurb: "Prepares the guide and files for each deal", icon: <PenIcon /> },
+  { value: "operations", label: "Operations Coordinator", blurb: "Dashboard, calendar, session audio, certificates, location & Zoom link", icon: <BriefcaseIcon /> },
   { value: "admin", label: "Company admin", blurb: "Everything, in every portal", icon: <ShieldIcon /> },
 ];
 
@@ -77,8 +78,9 @@ export function UserAccessForm({
   const [level, setLevel] = useState<Level>(initial?.level ?? "member");
   const [leaderId, setLeaderId] = useState(initial?.leaderId ?? "");
   const portalAdmin = level === "admin";
-  const leaderList = category && category !== "admin" ? (leaders?.[category] ?? []) : [];
-  const list = category && category !== "admin" ? ACCESS[category] : [];
+  const portal = category && category !== "admin" && category !== "operations" ? category : null;
+  const leaderList = portal ? (leaders?.[portal] ?? []) : [];
+  const list = portal ? ACCESS[portal] : [];
   const step = withWho ? 2 : 1;
 
   function choose(c: Category) {
@@ -149,8 +151,28 @@ export function UserAccessForm({
       )}
 
       {category && (
-        <Step n={locked ? step : step + 1} title="Access" hint={category === "admin" ? undefined : "Turn on what this person can do."}>
-          {category === "admin" ? (
+        <Step n={locked ? step : step + 1} title="Access" hint={portal ? "Turn on what this person can do." : undefined}>
+          {category === "operations" ? (
+            <div className="space-y-3">
+              <div className="flex items-start gap-3 rounded-xl bg-ds-primary-soft p-4">
+                <span className="ds-icon-solid"><BriefcaseIcon /></span>
+                <p className="text-sm text-ds-heading">
+                  An Operations Coordinator has <b>exactly these accesses</b>, and gets <b>no emails</b>. To give more, use a portal instead.
+                </p>
+              </div>
+              <ul className="grid gap-2 md:grid-cols-2">
+                {ACCESS.approver.filter((a) => (OPERATIONS_ACCESS as readonly string[]).includes(a.key)).map((a) => (
+                  <li key={a.key} className="flex h-full items-center gap-3 rounded-xl border border-ds-primary/40 bg-ds-surface px-4 py-3">
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-ds-heading">{a.label}</span>
+                      <span className="block text-xs text-ds-text">{a.hint}</span>
+                    </span>
+                    <CheckIcon className="flex-none text-ds-primary" />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : category === "admin" ? (
             <div className="flex items-start gap-3 rounded-xl bg-ds-primary-soft p-4">
               <span className="ds-icon-solid"><ShieldIcon /></span>
               <p className="text-sm text-ds-heading">
@@ -200,25 +222,6 @@ export function UserAccessForm({
                 </div>
               )}
 
-              {!portalAdmin && category && (ACCESS_PRESETS[category as Team] ?? []).length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 rounded-xl bg-ds-subtle/60 px-4 py-3">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-ds-text">Ready-made role</span>
-                  {(ACCESS_PRESETS[category as Team] ?? []).map((r) => {
-                    const on = r.keys.length === picked.length && r.keys.every((k) => picked.includes(k));
-                    return (
-                      <button
-                        key={r.label}
-                        type="button"
-                        onClick={() => setPicked(r.keys)}
-                        className={`rounded-full border px-3 py-1 text-sm font-medium ${on ? "border-ds-primary bg-ds-primary text-white" : "border-ds-border bg-white text-ds-heading hover:border-ds-primary/50"}`}
-                      >
-                        {r.label}
-                      </button>
-                    );
-                  })}
-                  <span className="text-xs text-ds-text">Ticks its accesses below; you can still change them.</span>
-                </div>
-              )}
 
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-ds-text">

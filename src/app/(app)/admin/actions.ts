@@ -10,7 +10,7 @@ import { isPhase, phaseLabel } from "@/lib/phase";
 import { hasUnprintable } from "@/lib/pdf-text";
 import { ensureAuthUser, rolesText, sendInvite, STAFF_ROLES } from "@/lib/team-invite";
 import { sendAccessInvite } from "@/lib/access-invite";
-import { applyCategory, cleanPermissions, dropCategory, isCategory, isLevel, leaderError, leaderOptions, TEAM_LABEL, type Category, type Level } from "@/lib/team-access";
+import { applyCategory, cleanPermissions, dropCategory, isCategory, isLevel, leaderError, leaderOptions, CATEGORY_LABEL, type Category, type Level } from "@/lib/team-access";
 import { teamPeople } from "@/lib/team-people";
 import { audit } from "@/lib/notify";
 import { supportFilter } from "@/lib/support";
@@ -193,17 +193,17 @@ const levelOf = (fd: FormData): Level => {
 const leaderIdOf = (fd: FormData, level: Level) => (level === "member" ? str(fd, "leader_id") || null : null);
 // A member must be assigned to one of the portal's team leaders or admins (never themselves).
 async function leaderProblem(category: Category, level: Level, leaderId: string | null, memberId?: string) {
-  if (category === "admin") return null;
+  if (category === "admin" || category === "operations") return null;
   return leaderError(level, leaderId, leaderOptions(await teamPeople(), category, memberId));
 }
 const isStaffRoles = (roles: string[]) => roles.some((r) => (STAFF_ROLES as readonly string[]).includes(r));
-const CATEGORY_TEXT: Record<Category, string> = { ...TEAM_LABEL, admin: "Admin" };
+const CATEGORY_TEXT: Record<Category, string> = { ...CATEGORY_LABEL, admin: "Admin" };
 type AccessRow = { roles: string[] | null; team_admin_of: string[] | null; team_leader_of: string[] | null; reports_to: Record<string, string> | null; permissions: string[] | null };
 const ACCESS_COLS = "roles, team_admin_of, team_leader_of, reports_to, permissions";
 const accessOf = (r: AccessRow | null) => ({ roles: r?.roles ?? [], team_admin_of: r?.team_admin_of ?? [], team_leader_of: r?.team_leader_of ?? [], reports_to: r?.reports_to ?? {}, permissions: r?.permissions ?? [] });
 
 function accessError(category: Category, picked: string[], level: Level) {
-  if (category === "admin" || level === "admin") return null;
+  if (category === "admin" || category === "operations" || level === "admin") return null;
   return cleanPermissions([category], picked).length ? null : "Turn on at least one access, or make them portal admin.";
 }
 

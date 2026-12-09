@@ -8,14 +8,14 @@ import { UserAccessForm } from "@/components/user-access-form";
 import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/supabase";
 import { fmtDateTime, isUuid } from "@/lib/format";
-import { inviteCutoff, isCategory, levelOf, TEAM_LABEL, type Category } from "@/lib/team-access";
+import { CATEGORY_LABEL, inviteCutoff, isCategory, levelOf, type Category } from "@/lib/team-access";
 import { activeLoginIds } from "@/lib/team-invite";
 import { leaderChoices, teamPeople } from "@/lib/team-people";
 import { cancelAccessInvite, removeFromCategory, removeTeamMember, resendTeamInvite, updateTeamMember } from "../../actions";
 
 
-const ORDER: Category[] = ["approver", "growth", "content", "admin"];
-const LABEL: Record<Category, string> = { ...TEAM_LABEL, admin: "Company admin" };
+const ORDER: Category[] = ["approver", "growth", "content", "operations", "admin"];
+const LABEL = CATEGORY_LABEL;
 
 export default async function EditUserPage({ params, searchParams }: PageProps<"/admin/users/[id]">) {
   const me = await requireRole("admin");
@@ -93,7 +93,7 @@ export default async function EditUserPage({ params, searchParams }: PageProps<"
             key={current}
             action={updateTeamMember}
             categories={[current]}
-            initial={{ category: current, access: u.permissions ?? [], level: current === "admin" ? "member" : levelOf(u, current), leaderId: current === "admin" ? "" : (u.reports_to?.[current] ?? "") }}
+            initial={{ category: current, access: u.permissions ?? [], level: current === "admin" || current === "operations" ? "member" : levelOf(u, current), leaderId: current === "admin" || current === "operations" ? "" : (u.reports_to?.[current] ?? "") }}
             leaders={leaders}
             hidden={{ id: u.id }}
             submitLabel="Save access"

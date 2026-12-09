@@ -23,10 +23,12 @@ describe("B2C feedback QR", () => {
   it("is not offered to Growth", () => {
     expect(canGetB2CQr(user({ role: "growth", real_role: "growth", permissions: ["growth.new_deal"] }), "t9")).toBe(false);
   });
-  it("shows on upcoming confirmed sessions only", () => {
+  it("shows on upcoming sessions that aren't cancelled, confirmed by a trainer or not", () => {
     expect(offersB2CQr({ status: "confirmed", date: "2026-11-24" }, "2026-11-24")).toBe(true);
     expect(offersB2CQr({ status: "confirmed", date: "2026-12-01" }, "2026-11-24")).toBe(true);
     expect(offersB2CQr({ status: "confirmed", date: "2026-11-23" }, "2026-11-24")).toBe(false);
-    expect(offersB2CQr({ status: "needs_trainer", date: "2026-12-01" }, "2026-11-24")).toBe(false);
+    expect(offersB2CQr({ status: "needs_trainer", date: "2026-12-01" }, "2026-11-24")).toBe(true);
+    expect(offersB2CQr({ status: "awaiting_trainer", date: "2026-12-01" }, "2026-11-24")).toBe(true);
+    expect(offersB2CQr({ status: "cancelled", date: "2026-12-01" }, "2026-11-24")).toBe(false);
   });
 });

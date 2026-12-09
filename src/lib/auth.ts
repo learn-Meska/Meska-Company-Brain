@@ -5,7 +5,7 @@ import { cache } from "react";
 import { authClient, db } from "./supabase";
 import { hasAccess, hasAnyAccess, homePath } from "./team-access";
 
-export type Role = "admin" | "approver" | "growth" | "content" | "trainer";
+export type Role = "admin" | "approver" | "growth" | "content" | "operations" | "trainer";
 
 export type CurrentUser = {
   id: string;
@@ -27,7 +27,7 @@ export type CurrentUser = {
   permissions: string[];
 };
 
-const ROLE_ORDER: Role[] = ["admin", "approver", "growth", "content", "trainer"];
+const ROLE_ORDER: Role[] = ["admin", "approver", "growth", "content", "operations", "trainer"];
 // The highest role in the list becomes the main one.
 export const mainRole = (roles: string[]): Role => ROLE_ORDER.find((r) => roles.includes(r)) ?? "trainer";
 
@@ -68,7 +68,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     role,
     views,
     // previewing Growth means no trainer-management rights either
-    can_manage_trainers: role === "growth" || role === "content" || role === "trainer" ? false : base.can_manage_trainers,
+    can_manage_trainers: role === "growth" || role === "content" || role === "operations" || role === "trainer" ? false : base.can_manage_trainers,
     real_role: base.role,
     trainer_id: trainerId,
     team_admin_of: base.team_admin_of ?? [],
@@ -123,7 +123,7 @@ export async function requireTrainer(): Promise<CurrentUser & { trainer_id: stri
   return u as CurrentUser & { trainer_id: string };
 }
 
-export const ROLE_LABEL: Record<Role, string> = { admin: "Admin", approver: "Training Excellence", growth: "Growth", content: "Content", trainer: "Trainer" };
+export const ROLE_LABEL: Record<Role, string> = { admin: "Admin", approver: "Training Excellence", growth: "Growth", content: "Content", operations: "Operations Coordinator", trainer: "Trainer" };
 
 export const canManageTrainers = (u: CurrentUser) => hasAccess(u, "te.trainers");
 // Scoring & lists (skills, filter lists, score categories, tiers, rules): admins and booking managers.

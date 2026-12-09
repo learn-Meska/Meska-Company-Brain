@@ -20,6 +20,8 @@ import {
   TEAMS,
   withoutTeam,
   withPortalAccess,
+  tickedCertificates,
+  OPERATIONS_ACCESS,
 } from "../src/lib/team-access";
 
 const growthLead = { id: "lead", role: "growth", real_role: "growth", team_admin_of: ["growth"], permissions: [] };
@@ -307,5 +309,24 @@ describe("Upload session audio", () => {
     expect(hasAccess({ ...base, team_admin_of: [], permissions: ["te.assign"] }, "te.audio")).toBe(false);
     expect(hasAccess({ ...base, team_admin_of: [], permissions: ["te.audio"] }, "te.audio")).toBe(true);
     expect(hasAccess({ ...base, role: "growth", real_role: "growth", team_admin_of: ["growth"], permissions: [] }, "te.audio")).toBe(false);
+  });
+});
+
+describe("Operations Coordinator (a role of its own)", () => {
+  const ops = { id: "ops", role: "operations", real_role: "operations", team_admin_of: [], permissions: [] };
+  it("has exactly its five accesses, nothing else and no emails", () => {
+    for (const k of OPERATIONS_ACCESS) expect(hasAccess(ops, k)).toBe(true);
+    for (const k of ["te.assign", "te.edit", "te.cancel", "te.trainers", "te.compensation", "te.settings", "te.deal_value", "te.emails", "growth.new_deal", "content.view"]) expect(hasAccess(ops, k)).toBe(false);
+    expect(getsEmails(ops, "operations")).toBe(false);
+    expect(tickedCertificates(ops)).toBe(true);
+    expect(seesCalendar(ops)).toBe(true);
+    expect(homePath(ops)).toBe("/dashboard");
+  });
+  it("counts only in its own view", () => {
+    expect(hasAccess({ ...ops, role: "growth", real_role: "operations" }, "te.dashboard")).toBe(false);
+  });
+  it("is added like company admin: no levels, ticks or leader, other categories kept", () => {
+    expect(applyCategory({ roles: ["growth"], permissions: ["growth.new_deal"] }, "operations", ["te.assign"], "member", "lead")).toEqual({ roles: ["growth", "operations"], team_admin_of: [], team_leader_of: [], reports_to: {}, permissions: ["growth.new_deal"] });
+    expect(dropCategory({ roles: ["growth", "operations"] }, "operations").roles).toEqual(["growth"]);
   });
 });
