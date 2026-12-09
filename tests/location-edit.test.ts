@@ -32,7 +32,7 @@ describe("location & Zoom link", () => {
   });
 });
 
-import { B2C_COLUMNS, B2C_LINK_COLUMN, headerProblem, parseB2CRow, readB2CSession } from "@/lib/b2c";
+import { B2C_COLUMNS, B2C_LINK_COLUMN, headerProblem, parseB2CRow, readB2CCohort, readB2CSession } from "@/lib/b2c";
 
 describe("creating a B2C session by hand", () => {
   const base = { program: "AI Copilot Diploma", cohort: "W17", format: "online", day_number: "3", session: "Session 1", date: "2026-12-20", start_time: "19:00", end_time: "21:00" };
@@ -76,5 +76,25 @@ describe("who opens the Transcripts page", () => {
     expect(seesTranscripts(person("growth", ["growth.new_deal", "content.transcripts"], ["growth", "content"]))).toBe(true);
     expect(seesTranscripts(person("growth", ["growth.new_deal", "content.view"], ["growth", "content"]))).toBe(false);
     expect(seesTranscripts(person("approver", ["te.find"], ["approver"]))).toBe(false);
+  });
+});
+
+describe("readB2CCohort", () => {
+  const shared = { program: "AI Copilot Diploma", cohort: "W17", format: "online", first_day: "1", meeting_link: "" };
+  const row = (date: string, session = "S", start_time = "19:00", end_time = "22:00", trainer = "") => ({ session, date, start_time, end_time, trainer });
+  it("never creates a single session", () => {
+    expect(readB2CCohort(shared, [row("2026-12-20")])).toEqual({ error: expect.stringMatching(/at least 2/) });
+  });
+  it("numbers the sessions in date order from the first day", () => {
+    const r = readB2CCohort({ ...shared, first_day: "5" }, [row("2026-12-27", "B", "19:00", "22:00", "t1"), row("2026-12-20", "A")]);
+    expect(r).toMatchObject({ sessions: [{ session: "A", day_number: 5, trainer: null }, { session: "B", day_number: 6, trainer: "t1" }] });
+  });
+  it("names the session with a problem and refuses overlaps", () => {
+    expect(readB2CCohort(shared, [row("2026-12-20"), row("")])).toEqual({ error: expect.stringMatching(/^Session 2:/) });
+    expect(readB2CCohort(shared, [row("2026-12-20"), row("2026-12-20", "S", "21:00", "23:00")])).toEqual({ error: expect.stringMatching(/overlap/) });
+    expect(readB2CCohort(shared, [row("2026-12-20", "S", "10:00", "12:00"), row("2026-12-20", "S", "12:00", "14:00")])).toHaveProperty("sessions");
+  });
+  it("stops past day 100", () => {
+    expect(readB2CCohort({ ...shared, first_day: "100" }, [row("2026-12-20"), row("2026-12-27")])).toHaveProperty("error");
   });
 });
