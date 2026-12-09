@@ -166,11 +166,11 @@ export async function createB2CCohort(fd: FormData): Promise<{ error?: string; o
   try {
     const raw = JSON.parse(String(fd.get("sessions") ?? "[]"));
     if (!Array.isArray(raw)) throw new Error();
-    rows = raw.map((r) => ({ session: String(r?.session ?? ""), date: String(r?.date ?? ""), start_time: String(r?.start_time ?? ""), end_time: String(r?.end_time ?? ""), trainer: String(r?.trainer ?? "") }));
+    rows = raw.map((r) => ({ session: String(r?.session ?? ""), date: String(r?.date ?? ""), start_time: String(r?.start_time ?? ""), end_time: String(r?.end_time ?? ""), trainer: String(r?.trainer ?? ""), format: String(r?.format ?? ""), location: String(r?.location ?? ""), meeting_link: String(r?.meeting_link ?? "") }));
   } catch {
     return { error: "Couldn't read the sessions. Please try again." };
   }
-  const read = readB2CCohort(Object.fromEntries(["program", "cohort", "format", "first_day", "location", "meeting_link"].map((k) => [k, fd.get(k)])), rows);
+  const read = readB2CCohort(Object.fromEntries(["program", "cohort", "first_day"].map((k) => [k, fd.get(k)])), rows);
   if ("error" in read) return { error: read.error };
   const sessions = read.sessions;
   const { program, cohort } = sessions[0];

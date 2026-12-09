@@ -80,8 +80,8 @@ describe("who opens the Transcripts page", () => {
 });
 
 describe("readB2CCohort", () => {
-  const shared = { program: "AI Copilot Diploma", cohort: "W17", format: "online", first_day: "1", meeting_link: "" };
-  const row = (date: string, session = "S", start_time = "19:00", end_time = "22:00", trainer = "") => ({ session, date, start_time, end_time, trainer });
+  const shared = { program: "AI Copilot Diploma", cohort: "W17", first_day: "1" };
+  const row = (date: string, session = "S", start_time = "19:00", end_time = "22:00", trainer = "", format = "online", location = "", meeting_link = "") => ({ session, date, start_time, end_time, trainer, format, location, meeting_link });
   it("never creates a single session", () => {
     expect(readB2CCohort(shared, [row("2026-12-20")])).toEqual({ error: expect.stringMatching(/at least 2/) });
   });
@@ -93,6 +93,11 @@ describe("readB2CCohort", () => {
     expect(readB2CCohort(shared, [row("2026-12-20"), row("")])).toEqual({ error: expect.stringMatching(/^Session 2:/) });
     expect(readB2CCohort(shared, [row("2026-12-20"), row("2026-12-20", "S", "21:00", "23:00")])).toEqual({ error: expect.stringMatching(/overlap/) });
     expect(readB2CCohort(shared, [row("2026-12-20", "S", "10:00", "12:00"), row("2026-12-20", "S", "12:00", "14:00")])).toHaveProperty("sessions");
+  });
+  it("lets one cohort mix online and offline sessions, each with its own place", () => {
+    const r = readB2CCohort(shared, [row("2026-12-20", "A", "19:00", "22:00", "", "offline", "Meska office"), row("2026-12-27", "B", "19:00", "22:00", "", "online", "", "https://zoom.us/j/2")]);
+    expect(r).toMatchObject({ sessions: [{ format: "offline", location: "Meska office", meeting_link: null }, { format: "online", location: "Online", meeting_link: "https://zoom.us/j/2" }] });
+    expect(readB2CCohort(shared, [row("2026-12-20"), row("2026-12-27", "B", "19:00", "22:00", "", "offline")])).toEqual({ error: expect.stringMatching(/^Session 2:.*location/) });
   });
   it("stops past day 100", () => {
     expect(readB2CCohort({ ...shared, first_day: "100" }, [row("2026-12-20"), row("2026-12-27")])).toHaveProperty("error");

@@ -261,12 +261,12 @@ export function readB2CSession(v: Record<string, unknown>): { session: B2CNewSes
   };
 }
 
-// A whole cohort created by hand: the course, cohort, format and place are shared, and each session has its own
-// title, date, time and (optional) trainer. A cohort always has several sessions. They are numbered in date order
+// A whole cohort created by hand: the course and cohort are shared, and each session has its own title, date, time,
+// format (a cohort can mix online and offline days), Zoom link or location, and (optional) trainer. A cohort always has several sessions. They are numbered in date order
 // from `first_day` (1 for a new cohort, or the day after the last one when adding to a cohort).
 export const B2C_COHORT_MIN = 2;
 export const B2C_COHORT_MAX = 60;
-export type B2CCohortRow = { session: string; date: string; start_time: string; end_time: string; trainer: string };
+export type B2CCohortRow = { session: string; date: string; start_time: string; end_time: string; trainer: string; format: string; location: string; meeting_link: string };
 export function readB2CCohort(
   shared: Record<string, unknown>,
   rows: B2CCohortRow[],
