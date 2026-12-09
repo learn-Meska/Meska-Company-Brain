@@ -1,0 +1,152 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireAccess } from "@/lib/auth";
+import { b2cSupportChange, b2cSupportCols, b2cTrainerChange } from "@/lib/b2c-assign";
+import { askB2CTrainers, b2cTitle, b2cWhen, b2cWhere } from "@/lib/b2c-confirm";
+import { esc } from "@/lib/email";
+import { isUuid, todayISO } from "@/lib/format";
+import { audit, notify, userById } from "@/lib/notify";
+import { isSupportRole, SUPPORT, type SupportRole } from "@/lib/phase";
+import { db } from "@/lib/supabase";
+
+// The booking team (te.assign) picks a B2C session's trainer, co-facilitator and shadowers on its ticket.
+// Every export checks access itself and rebuilds rows from known fields.
+
+type Row = {
+  id: string; program: string; cohort: string; session: string; format: string; location: string | null; date: string; start_time: string; end_time: string;
+  status: string; trainer_id: string | null; trainer_name: string | null; cofacilitator_id: string | null; shadower_ids: string[] | null;
+};
+const SELECT = "id, program, cohort, session, format, location, date, start_time, end_time, status, trainer_id, trainer_name, cofacilitator_id, shadower_ids";
+type Trainer = { id: string; full_name: string; email: string | null; user_id: string | null; active: boolean };
+
+async function load(id: string) {
+  const { data } = await db().from("b2c_sessions").select(SELECT).eq("id", id).maybeSingle();
+  return data as Row | null;
+}
+async function trainers(ids: string[]) {
+  if (!ids.length) return new Map<string, Trainer>();
+  const { data } = await db().from("trainers").select("id, full_name, email, user_id, active").in("id", ids);
+  return new Map(((data ?? []) as Trainer[]).map((t) => [t.id, t]));
+}
+const recipient = async (t: Trainer | undefined) => (!t ? null : t.user_id ? userById(t.user_id) : t.email ? { id: "", email: t.email, full_name: t.full_name } : null);
+const rows = (s: Row, trainer?: string | null): [string, string][] => [
+  ["Session", esc(b2cTitle(s))],
+  ["When", esc(b2cWhen(s))],
+  ["Where", esc(b2cWhere(s))],
+  ...(trainer !== undefined ? [["Trainer", esc(trainer ?? "To be assigned")] as [string, string]] : []),
+];
+function refresh(id: string) {
+  revalidatePath(`/b2c/${id}`);
+  revalidatePath("/calendar");
+  revalidatePath("/me/calendar");
+  revalidatePath("/admin/b2c");
+}
+
+// Picks, changes or removes the trainer. An upcoming session goes to the new trainer to confirm (emailed now);
+// a past one is put on record. The previous trainer of an upcoming session is told.
+export async function assignB2CTrainer(fd: FormData): Promise<{ error: string } | { ok: string }> {
+  const me = await requireAccess("te.assign");
+  const id = String(fd.get("id") ?? "");
+  const who = String(fd.get("trainer") ?? "") || null;
+  if (!isUuid(id) || (who && !isUuid(who))) return { error: "Choose the trainer again." };
+  const s = await load(id);
+  if (!s) return { error: "Session not found." };
+  const today = todayISO();
+  const change = b2cTrainerChange(s, who, today);
+  if ("error" in change) return { error: String(change.error) };
+  if ("same" in change) return { ok: "Nothing changed." };
+  const people = await trainers([who, s.trainer_id].filter((x): x is string => !!x));
+  const next = who ? people.get(who) : undefined;
+  if (who && (!next || !next.active)) return { error: "That trainer's profile isn't active. Pick another one." };
+  let q = db().from("b2c_sessions").update({ ...change.cols, trainer_name: next?.full_name ?? null }).eq("id", id).eq("status", s.status);
+  q = s.trainer_id ? q.eq("trainer_id", s.trainer_id) : q.is("trainer_id", null);
+  const { data, error } = await q.select("id");
+  if (error) return { error: error.message.includes("alone") ? "One person can't have two roles on the same session." : "Couldn't save. Please try again." };
+  if (!data?.length) return { error: "This session changed in the meantime. Refresh the page and try again." };
+  await audit(me.id, s.trainer_id && who ? "b2c_trainer_changed" : who ? "b2c_trainer_assigned" : "b2c_trainer_removed", null, {
+    session: id, title: b2cTitle(s), trainer: next?.full_name ?? null, previous: s.trainer_name ?? null,
+  });
+  const prev = s.trainer_id ? people.get(s.trainer_id) : undefined;
+  if (!change.past && prev) {
+    await notify([await recipient(prev)], {
+      title: `You're no longer delivering ${b2cTitle(s)}`,
+      link: "/me/b2c",
+      email: {
+        subject: `Change: you're no longer delivering ${b2cTitle(s)}`,
+        heading: "You're no longer delivering this session",
+        intro: "The booking team assigned this session to another trainer. The slot is free again in your calendar.",
+        rows: rows(s),
+        next: ["Nothing is needed from you."],
+        button: "Open my sessions",
+      },
+    });
+  }
+  // the new trainer is emailed to confirm (the same email as after an upload)
+  const asked = !change.past && who ? await askB2CTrainers(today).catch((e) => (console.error("[askB2CTrainers]", e), 0)) : 0;
+  refresh(id);
+  if (!who) return { ok: "The trainer was removed. The session needs a trainer." };
+  if (change.past) return { ok: `${next!.full_name} is recorded as the trainer of this session. Nobody was emailed.` };
+  return { ok: `${next!.full_name} was assigned${asked ? " and emailed to confirm" : ""}.` };
+}
+
+// Sets the co-facilitator, or adds or removes a shadower (same rules and emails as a B2B day).
+export async function setB2CSupport(fd: FormData): Promise<{ error: string } | { ok: string }> {
+  const me = await requireAccess("te.assign");
+  const id = String(fd.get("id") ?? "");
+  const role = fd.get("role");
+  const op = String(fd.get("op") ?? "set");
+  const who = String(fd.get("trainer") ?? "") || null;
+  if (!isUuid(id) || !isSupportRole(role) || (who && !isUuid(who)) || !["set", "add", "remove"].includes(op)) return { error: "Choose the person again." };
+  const s = await load(id);
+  if (!s) return { error: "Session not found." };
+  const change = b2cSupportChange(s, role, op as "set" | "add" | "remove", who);
+  if ("error" in change) return { error: String(change.error) };
+  if (!change.added.length && !change.removed.length) return { ok: "Nothing changed." };
+  const { label, verb, doing, role: job } = SUPPORT[role as SupportRole];
+  const people = await trainers([...change.added, ...change.removed, ...(s.trainer_id ? [s.trainer_id] : [])]);
+  for (const a of change.added) if (!people.get(a)?.active) return { error: `That trainer's profile isn't active, so they can't be the ${label.toLowerCase()}.` };
+  const col = role === "shadower" ? "shadower_ids" : "cofacilitator_id";
+  let q = db().from("b2c_sessions").update(b2cSupportCols(role as SupportRole, change.now)).eq("id", id).neq("status", "cancelled");
+  if (role === "cofacilitator") q = change.was.length ? q.eq(col, change.was[0]) : q.is(col, null);
+  const { data, error } = await q.select("id");
+  if (error) return { error: error.message.includes("alone") ? "One person can't have two roles on the same session." : "Couldn't save. Please try again." };
+  if (!data?.length) return { error: "This session changed in the meantime. Refresh the page and try again." };
+  const names = (ids: string[]) => ids.map((x) => people.get(x)?.full_name).filter(Boolean).join(", ");
+  for (const a of change.added) await audit(me.id, `b2c_${role}_assigned`, null, { session: id, title: b2cTitle(s), [role as string]: people.get(a)?.full_name });
+  for (const r of change.removed) await audit(me.id, `b2c_${role}_removed`, null, { session: id, title: b2cTitle(s), [role as string]: people.get(r)?.full_name });
+  const past = s.date < todayISO();
+  if (!past) {
+    const trainer = s.trainer_id ? (people.get(s.trainer_id)?.full_name ?? s.trainer_name) : s.trainer_name;
+    for (const a of change.added)
+      await notify([await recipient(people.get(a))], {
+        title: `You're ${doing}: ${b2cTitle(s)}`,
+        body: b2cWhen(s),
+        link: "/me/calendar",
+        email: {
+          subject: `You're ${doing} ${b2cTitle(s)} on ${b2cWhen(s)}`,
+          heading: `You'll ${verb} a B2C session`,
+          intro: `You were chosen to <b>${verb}</b> the session below: ${job}`,
+          rows: rows(s, trainer),
+          next: ["You don't need to confirm. Add it to your calendar, and tell Training Excellence if you can't make it."],
+          button: "Open my calendar",
+        },
+      });
+    for (const r of change.removed)
+      await notify([await recipient(people.get(r))], {
+        title: `You're no longer ${doing}: ${b2cTitle(s)}`,
+        link: "/me/calendar",
+        email: {
+          subject: `You're no longer ${doing} ${b2cTitle(s)}`,
+          heading: `You're no longer ${doing} this session`,
+          intro: "The slot is free again in your calendar.",
+          rows: rows(s),
+          next: ["Nothing is needed from you."],
+          button: "Open my calendar",
+        },
+      });
+  }
+  refresh(id);
+  if (past) return { ok: change.added.length ? `${names(change.added)} is recorded as ${label.toLowerCase()} on this session. Nobody was emailed.` : `${names(change.removed)} was removed from the record. Nobody was emailed.` };
+  return { ok: change.added.length ? `${names(change.added)} will ${verb} this session and was emailed.` : `${names(change.removed)} was removed and told.` };
+}

@@ -12,7 +12,7 @@ type Day = {
   id: string; program_name: string; day_number: number; date: string; start_time: string; end_time: string; location: string | null; status: string;
   trainer_id: string | null; cofacilitator_id: string | null; shadower_ids: string[] | null; deals: { company_name: string | null } | null;
 };
-type Session = { id: string; program: string; cohort: string; session: string; format: string; location: string | null; date: string; start_time: string; end_time: string; status: string; trainer_id: string | null };
+type Session = { id: string; program: string; cohort: string; session: string; format: string; location: string | null; date: string; start_time: string; end_time: string; status: string; trainer_id: string | null; trainer_name: string | null; cofacilitator_id: string | null; shadower_ids: string[] | null };
 type Trainer = { id: string; full_name: string; email: string | null; user_id: string | null };
 
 const LIVE = ["confirmed", "awaiting_trainer"];
@@ -38,14 +38,14 @@ export async function GET(request: NextRequest) {
   const [{ data: days, error }, { data: sessions, error: e2 }] = await Promise.all([
     db().from("bookings").select("id, program_name, day_number, date, start_time, end_time, location, status, trainer_id, cofacilitator_id, shadower_ids, deals(company_name)")
       .in("status", LIVE).gte("date", week.from).lte("date", week.to),
-    db().from("b2c_sessions").select("id, program, cohort, session, format, location, date, start_time, end_time, status, trainer_id")
-      .in("status", LIVE).not("trainer_id", "is", null).gte("date", week.from).lte("date", week.to),
+    db().from("b2c_sessions").select("id, program, cohort, session, format, location, date, start_time, end_time, status, trainer_id, trainer_name, cofacilitator_id, shadower_ids")
+      .in("status", LIVE).gte("date", week.from).lte("date", week.to),
   ]);
   if (error || e2) return NextResponse.json({ error: (error ?? e2)!.message }, { status: 500 });
 
   const ids = new Set<string>();
   for (const d of (days ?? []) as unknown as Day[]) [d.trainer_id, d.cofacilitator_id, ...(d.shadower_ids ?? [])].forEach((x) => x && ids.add(x));
-  for (const s of (sessions ?? []) as Session[]) ids.add(s.trainer_id!);
+  for (const s of (sessions ?? []) as Session[]) [s.trainer_id, s.cofacilitator_id, ...(s.shadower_ids ?? [])].forEach((x) => x && ids.add(x));
   const { data: people } = ids.size ? await db().from("trainers").select("id, full_name, email, user_id").in("id", [...ids]) : { data: [] };
   const trainers = new Map(((people ?? []) as Trainer[]).map((t) => [t.id, t]));
   const nameOf = (id: string) => trainers.get(id)?.full_name ?? "—";
@@ -67,7 +67,16 @@ export async function GET(request: NextRequest) {
     for (const s of d.shadower_ids ?? []) add(s, { ...base, role: "shadower", with: lead });
   }
   for (const s of (sessions ?? []) as Session[]) {
-    add(s.trainer_id!, { kind: "b2c", date: s.date, start: s.start_time, end: s.end_time, title: b2cTitle(s), where: b2cWhere(s), role: "trainer", status: s.status });
+    const base = { kind: "b2c" as const, date: s.date, start: s.start_time, end: s.end_time, title: b2cTitle(s), where: b2cWhere(s), status: s.status };
+    const shadowers = (s.shadower_ids ?? []).map(nameOf);
+    if (s.trainer_id)
+      add(s.trainer_id, {
+        ...base, role: "trainer",
+        with: [...(s.cofacilitator_id ? [`Co-facilitator: ${nameOf(s.cofacilitator_id)}`] : []), ...(shadowers.length ? [`Shadower${shadowers.length > 1 ? "s" : ""}: ${shadowers.join(", ")}`] : [])],
+      });
+    const lead = s.trainer_id ? [`Trainer: ${nameOf(s.trainer_id)}`] : [];
+    if (s.cofacilitator_id) add(s.cofacilitator_id, { ...base, role: "cofacilitator", with: lead });
+    for (const x of s.shadower_ids ?? []) add(x, { ...base, role: "shadower", with: lead });
   }
 
   const { cc } = await getSetting("weekly_schedule", { cc: SCHEDULE_CC });

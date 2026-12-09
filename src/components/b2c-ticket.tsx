@@ -11,6 +11,7 @@ import { b2cFeedback } from "@/lib/feedback";
 import { feedbackAlwaysOpen, takesFeedback } from "@/lib/feedback-mode";
 import { feedbackWindow, fmtDate, fmtTime, isPast, todayISO } from "@/lib/format";
 import { db } from "@/lib/supabase";
+import { supportLines, supportNames } from "@/lib/support";
 
 export type B2CTicketRow = {
   id: string;
@@ -29,8 +30,10 @@ export type B2CTicketRow = {
   delivered: boolean;
   feedback_token: string;
   trainer_comment: string | null;
+  cofacilitator_id: string | null;
+  shadower_ids: string[] | null;
 };
-export const B2C_TICKET_SELECT = "id, program, cohort, format, day_number, session, date, start_time, end_time, location, trainer_name, trainer_id, status, delivered, feedback_token, trainer_comment";
+export const B2C_TICKET_SELECT = "id, program, cohort, format, day_number, session, date, start_time, end_time, location, trainer_name, trainer_id, status, delivered, feedback_token, trainer_comment, cofacilitator_id, shadower_ids";
 
 function Panel({ icon, title, meta, children }: { icon: ReactNode; title: string; meta?: ReactNode; children: ReactNode }) {
   return (
@@ -85,6 +88,7 @@ export async function B2CTicket({ s, trainerView = false }: { s: B2CTicketRow; t
   ];
   const details: [string, ReactNode][] = [
     ["Trainer", s.trainer_name ?? "Needs a trainer"],
+    ...supportLines(s, await supportNames([s])),
     ["Program", s.program],
     ["Cohort", s.cohort],
     ["Session", s.session],

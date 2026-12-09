@@ -21,11 +21,13 @@ export type B2CCard = {
   location: string | null;
   trainer_name: string | null;
   trainer_id: string | null;
+  cofacilitator_id?: string | null;
+  shadower_ids?: string[] | null;
   status: B2CStatus;
   delivered: boolean;
   format: string;
 };
-export const B2C_CARD_SELECT = "id, feedback_token, program, cohort, session, date, start_time, end_time, location, trainer_name, trainer_id, status, delivered, format";
+export const B2C_CARD_SELECT = "id, feedback_token, program, cohort, session, date, start_time, end_time, location, trainer_name, trainer_id, cofacilitator_id, shadower_ids, status, delivered, format";
 
 export const NOTE: Record<string, string> = {
   needs_trainer: "bg-[#FDE2EC] border-[#F4A9C4]",
@@ -118,7 +120,7 @@ export function MonthCalendar({
   siteUrl?: string;
   // trainer id -> name, for the "Co-facilitator" and "Shadower" lines of a day that has them
   people?: Map<string, string>;
-  // the viewer's own calendar: days they only co-facilitate or shadow (labelled, with the trainer's name)
+  // the viewer's own calendar: days and B2C sessions they only co-facilitate or shadow (labelled, with the trainer's name)
   helping?: Map<string, string>;
 }) {
   const byDay = new Map<string, BookingRow[]>();
@@ -203,12 +205,20 @@ export function MonthCalendar({
                       href={open}
                       className={`block rounded-sm border px-1.5 py-1 text-center text-[10.5px] leading-tight shadow-[1px_2px_3px_rgba(0,0,0,.12)] ${NOTE[b2cNote(x)] ?? NOTE.confirmed}`}
                     >
-                      <div className="mb-0.5"><span className="rounded-full bg-[#7C3AED] px-1.5 py-px text-[9px] font-bold tracking-wide text-white">B2C</span></div>
+                      <div className="mb-0.5 flex flex-wrap justify-center gap-1">
+                        {helping?.has(x.id) && <span className="rounded-full bg-[#0E7490] px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-white">{helping.get(x.id)}</span>}
+                        <span className="rounded-full bg-[#7C3AED] px-1.5 py-px text-[9px] font-bold tracking-wide text-white">B2C</span>
+                      </div>
                       <div className="font-semibold">
                         {x.program} {x.cohort} - {x.session}
                         {x.delivered && <span title="Training delivered"> ✓</span>}
                       </div>
-                      {showTrainer && <div><b>Trainer:</b> {x.trainer_name ?? <i>needs a trainer</i>}</div>}
+                      {(showTrainer || helping?.has(x.id)) && <div><b>Trainer:</b> {x.trainer_name ?? <i>needs a trainer</i>}</div>}
+                      {people &&
+                        SUPPORT_ROLES.map((r) => {
+                          const names = supportIds(x, r).flatMap((id) => people.get(id) ?? []);
+                          return names.length && helping?.get(x.id) !== SUPPORT[r].badge ? <div key={r}><b>{SUPPORT[r].label}{names.length > 1 ? "s" : ""}:</b> {names.join(", ")}</div> : null;
+                        })}
                       <div><b>Time:</b> {fmtTime(x.start_time)} - {fmtTime(x.end_time)}</div>
                       <div className="truncate"><b>Location:</b> {x.location ?? (x.format === "online" ? "Online" : "")}</div>
                       {/* a card that opens its ticket has the QR code there (a link can't hold another link) */}

@@ -98,7 +98,9 @@
     "feedback_emailed_at",
     "trainer_asked_at",
     "trainer_responded_at",
-    "trainer_comment"
+    "trainer_comment",
+    "cofacilitator_id",
+    "shadower_ids"
   ],
   "b2c_feedback_responses": [
     "id",
