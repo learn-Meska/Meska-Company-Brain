@@ -50,7 +50,7 @@ export function B2CCreateForm({ trainers, cohorts }: { trainers: { id: string; f
   const placeToOffline = () => setRows((r) => r.map((x) => (x.format === "offline" ? { ...x, location: place } : x)));
   const online = rows.filter((x) => x.format === "online").length;
 
-  // Fill the form from a filled B2C Cohort template; nothing is saved until Create cohort.
+  // Fill the form from a filled B2C template; nothing is saved until Create cohort.
   const fileInput = useRef<HTMLInputElement>(null);
   const [reading, startReading] = useTransition();
   const [fileNote, setFileNote] = useState<{ ok?: string; errors?: string[] } | null>(null);
@@ -96,8 +96,8 @@ export function B2CCreateForm({ trainers, cohorts }: { trainers: { id: string; f
       <input type="hidden" name="sessions" value={JSON.stringify(rows)} />
       <div className="rounded-xl border border-dashed border-ds-border bg-ds-subtle/60 px-4 py-3">
         <div className="flex flex-wrap items-center gap-3">
-          <p className="mr-auto text-sm text-ds-text"><b className="text-ds-heading">Have it in Excel?</b> Fill the cohort template (same fields as this form, one row per session) and upload it to fill the form.</p>
-          <a href="/admin/b2c/cohort-template" className="btn-quiet btn-sm">Download cohort template</a>
+          <p className="mr-auto text-sm text-ds-text"><b className="text-ds-heading">Have it in Excel?</b> Fill the B2C template (the same columns as this table, one row per session) and upload it to fill the form.</p>
+          <a href="/admin/b2c/template" className="btn-quiet btn-sm">Download template</a>
           <label className={`btn-quiet btn-sm cursor-pointer ${reading ? "pointer-events-none opacity-50" : ""}`}>
             {reading ? "Reading…" : "Upload filled template"}
             <input ref={fileInput} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={(e) => fillFromFile(e.target.files?.[0])} />

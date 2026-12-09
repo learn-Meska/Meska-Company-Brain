@@ -4,11 +4,6 @@
 import { cleanMeetingLink } from "./location-edit";
 
 // The template's columns, in order (sheet "B2C Sessions"). Weekday is a formula from Date and is ignored.
-export const B2C_COLUMNS = ["Program", "Cohort", "Format", "Day #", "Session", "Date", "Weekday", "Start", "End", "Location", "Trainer", "Status", "Delivered"] as const;
-// An optional last column (N): the Zoom link of an online session. Older files without it still upload.
-export const B2C_LINK_COLUMN = "Zoom link";
-export const B2C_SHEET = "B2C Sessions";
-export const B2C_MAX_ROWS = 2000;
 
 export const B2C_STATUS = {
   confirmed: "Confirmed",
@@ -98,132 +93,11 @@ export function cellTime(c: Cell): string | null {
   return h < 24 && min < 60 ? `${pad(h)}:${pad(min)}` : null;
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9#]+/g, "");
-
-// The first row must be the template's header, same columns in the same order.
-export function headerProblem(headers: Cell[]): string | null {
-  const got = headers.map(cellText);
-  while (got.length && !got[got.length - 1]) got.pop();
-  const missing = B2C_COLUMNS.filter((c) => !got.some((g) => norm(g) === norm(c)));
-  if (missing.length) return `This isn't the B2C Sessions template: the column${missing.length > 1 ? "s" : ""} ${missing.map((c) => `"${c}"`).join(", ")} ${missing.length > 1 ? "are" : "is"} missing.`;
-  const wrong = B2C_COLUMNS.findIndex((c, i) => norm(got[i] ?? "") !== norm(c));
-  if (wrong >= 0) return `The columns aren't in the template's order: column ${String.fromCharCode(65 + wrong)} should be "${B2C_COLUMNS[wrong]}", not "${got[wrong] ?? ""}".`;
-  const extra = got.length > B2C_COLUMNS.length && norm(got[B2C_COLUMNS.length]) !== norm(B2C_LINK_COLUMN) ? B2C_COLUMNS.length : got.length > B2C_COLUMNS.length + 1 ? B2C_COLUMNS.length + 1 : -1;
-  if (extra >= 0) return `The template has columns A to M, plus an optional "${B2C_LINK_COLUMN}" in N; remove the extra column "${got[extra]}".`;
-  return null;
-}
-
-const statusOf = (s: string): B2CStatus | null => (Object.keys(B2C_STATUS) as B2CStatus[]).find((k) => norm(B2C_STATUS[k]) === norm(s)) ?? (norm(s) === "pending" ? "awaiting_trainer" : null);
-// "—", "-" or empty mean no location / no trainer yet
-const optional = (s: string) => (/^[-–—\s]*$/.test(s) ? null : s);
-
-export const isBlankRow = (cells: Cell[]) => cells.every((c) => !cellText(c));
-
-// Reads one data row (cells A..M). rowNumber is the Excel row number, for the error message.
-export function parseB2CRow(cells: Cell[], rowNumber: number): { row: B2CRow } | { error: string } {
-  const at = (i: number) => cellText(cells[i]);
-  const problems: string[] = [];
-  const program = at(0);
-  const cohort = at(1);
-  const session = at(4);
-  if (!program) problems.push("Program is empty");
-  if (!cohort) problems.push("Cohort is empty");
-  if (!session) problems.push("Session is empty");
-  for (const [label, v] of [["Program", program], ["Cohort", cohort], ["Session", session], ["Location", at(9)], ["Trainer", at(10)]] as const) if (v.length > 200) problems.push(`${label} is over 200 characters`);
-  const format = norm(at(2)) as B2CFormat;
-  if (!B2C_FORMATS.includes(format)) problems.push(`Format must be Online or Offline, not "${at(2)}"`);
-  const day = Number(at(3));
-  if (!Number.isInteger(day) || day < 1 || day > 100) problems.push(`Day # must be a whole number from 1 to 100, not "${at(3)}"`);
-  const date = cellDate(cells[5]);
-  if (!date) problems.push(`Date "${at(5)}" isn't a date`);
-  else if (date < "2020-01-01" || date > "2100-12-31") problems.push(`Date ${date} is out of range`);
-  const start = cellTime(cells[7]);
-  const end = cellTime(cells[8]);
-  if (!start) problems.push(`Start "${at(7)}" isn't a time`);
-  if (!end) problems.push(`End "${at(8)}" isn't a time`);
-  if (start && end && end <= start) problems.push(`End (${end}) must be after Start (${start})`);
-  const status = statusOf(at(11));
-  if (!status) problems.push(`Status must be ${Object.values(B2C_STATUS).join(", ")}, not "${at(11)}"`);
-  const deliveredText = norm(at(12));
-  const delivered = deliveredText === "yes";
-  if (deliveredText !== "yes" && deliveredText !== "no" && deliveredText !== "") problems.push(`Delivered must be Yes or No, not "${at(12)}"`);
-  if (delivered && status && status !== "confirmed") problems.push(`Delivered is Yes, so Status must be Confirmed`);
-  const link = cleanMeetingLink(at(13));
-  if ("error" in link) problems.push(`Zoom link: ${link.error.replace(/^The Zoom link /, "it ")}`);
-  if (problems.length) return { error: `Row ${rowNumber}: ${problems.join("; ")}.` };
-  return {
-    row: {
-      program,
-      cohort,
-      format,
-      day_number: day,
-      session,
-      date: date!,
-      start_time: start!,
-      end_time: end!,
-      location: optional(at(9)),
-      trainer_name: optional(at(10)),
-      status: status!,
-      delivered,
-      ...("link" in link && link.link ? { meeting_link: link.link } : {}),
-    },
-  };
-}
-
-// A session is one day of one cohort: Program + Cohort + Day # appears once (re-uploading updates it).
-export const sessionKey = (r: Pick<B2CRow, "program" | "cohort" | "day_number">) => `${r.program.toLowerCase()}|${r.cohort.toLowerCase()}|${r.day_number}`;
-
-export type B2CCheck = { rows: B2CRow[]; errors: string[] };
-
-// Checks the whole sheet: header first, then every non-blank row, then repeated sessions.
-export function checkB2CSheet(sheet: Cell[][]): B2CCheck {
-  if (!sheet.length) return { rows: [], errors: ["The sheet is empty."] };
-  const head = headerProblem(sheet[0]);
-  if (head) return { rows: [], errors: [head] };
-  const rows: B2CRow[] = [];
-  const errors: string[] = [];
-  const seen = new Map<string, number>();
-  sheet.slice(1).forEach((cells, i) => {
-    const rowNumber = i + 2;
-    if (isBlankRow(cells)) return;
-    const r = parseB2CRow(cells, rowNumber);
-    if ("error" in r) return void errors.push(r.error);
-    const key = sessionKey(r.row);
-    if (seen.has(key)) return void errors.push(`Row ${rowNumber}: ${r.row.program} ${r.row.cohort} Day ${r.row.day_number} is already on row ${seen.get(key)}.`);
-    seen.set(key, rowNumber);
-    rows.push(r.row);
-  });
-  if (!rows.length && !errors.length) errors.push("The sheet has no sessions under the header.");
-  if (rows.length + errors.length > B2C_MAX_ROWS) return { rows: [], errors: [`The sheet has more than ${B2C_MAX_ROWS} rows. Split it into smaller files.`] };
-  return { rows, errors };
-}
-
-// Trainer names are matched to trainer profiles ignoring case and extra spaces; no match keeps the name only.
+// Trainer names are matched to trainer profiles ignoring case and extra spaces.
 export const nameKey = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
 // The sticky-note colour on the calendar, like bookings: delivered is green.
 export const b2cNote = (r: Pick<B2CRow, "status" | "delivered">) => (r.delivered ? "delivered" : r.status);
-
-// ---------- The trainer confirms ----------
-
-export type B2CPrevious = { trainer_id: string | null; status: B2CStatus; trainer_asked_at: string | null; trainer_responded_at: string | null; trainer_comment: string | null };
-
-// What an uploaded row saves about the trainer's confirmation. A new trainer on an upcoming session must confirm
-// it themselves ("awaiting_trainer", emailed to confirm); the sheet can't mark it confirmed for them. Otherwise the
-// trainer's earlier answer is kept.
-export function b2cConfirmState(r: Pick<B2CRow, "status" | "delivered" | "date">, trainerId: string | null, prev: B2CPrevious | undefined, today: string) {
-  const upcoming = !r.delivered && r.status !== "cancelled" && r.date >= today;
-  if (trainerId && upcoming && (!prev || prev.trainer_id !== trainerId))
-    return { status: "awaiting_trainer" as B2CStatus, trainer_asked_at: null, trainer_responded_at: null, trainer_comment: null };
-  const same = !!prev && prev.trainer_id === trainerId;
-  const status: B2CStatus = same && upcoming && trainerId && prev.status === "awaiting_trainer" && r.status === "confirmed" ? "awaiting_trainer" : r.status;
-  return {
-    status,
-    trainer_asked_at: same ? prev.trainer_asked_at : null,
-    trainer_responded_at: same ? prev.trainer_responded_at : null,
-    trainer_comment: same ? prev.trainer_comment : null,
-  };
-}
 
 // ---------- Creating one session by hand (/admin/b2c) ----------
 
@@ -289,28 +163,30 @@ export function readB2CCohort(
   return { sessions: order.map(({ s }, k) => ({ ...s, day_number: first + k })) };
 }
 
-// The cohort template: exactly the Create a cohort form's fields, one row per session of ONE cohort. Uploading it
-// fills the form, which is then checked and created like a cohort typed by hand (readB2CCohort).
-export const B2C_COHORT_SHEET = "B2C Cohort";
+// "—", "-" or empty mean no location
+const optional = (s: string) => (/^[-–—\s]*$/.test(s) ? null : s);
+
+// The B2C template: exactly the Create a cohort form's fields, one row per session. A file can hold several cohorts
+// (rows grouped by Course + Cohort); each is checked and created like a cohort typed by hand (readB2CCohort).
+export const B2C_COHORT_SHEET = "B2C Sessions";
 export const B2C_COHORT_COLUMNS = ["Course", "Cohort", "Session title", "Date", "Start", "End", "Format", "Zoom link", "Location", "Trainer"] as const;
-export type B2CCohortFile = { program: string; cohort: string; sessions: B2CCohortRow[] };
-export function parseB2CCohortSheet(rows: Cell[][], trainers: { id: string; full_name: string }[]): B2CCohortFile | { errors: string[] } {
+export const B2C_MAX_ROWS = 2000;
+export type B2CCohortFile = { program: string; cohort: string; sessions: (B2CCohortRow & { row: number })[] };
+export function parseB2CSessionsSheet(rows: Cell[][], trainers: { id: string; full_name: string }[]): { cohorts: B2CCohortFile[] } | { errors: string[] } {
   const head = (rows[0] ?? []).map((c) => cellText(c).trim());
   const wrong = B2C_COHORT_COLUMNS.findIndex((c, i) => (head[i] ?? "").toLowerCase() !== c.toLowerCase());
-  if (wrong >= 0) return { errors: [`Row 1 must be the template's header: ${B2C_COHORT_COLUMNS.join(", ")}. Column ${String.fromCharCode(65 + wrong)} is "${head[wrong] ?? ""}", not "${B2C_COHORT_COLUMNS[wrong]}". Download the cohort template and copy your rows into it.`] };
+  if (wrong >= 0) return { errors: [`Row 1 must be the template's header: ${B2C_COHORT_COLUMNS.join(", ")}. Column ${String.fromCharCode(65 + wrong)} is "${head[wrong] ?? ""}", not "${B2C_COHORT_COLUMNS[wrong]}". Download the template and copy your rows into it.`] };
+  if (rows.length > B2C_MAX_ROWS + 1) return { errors: [`The sheet has more than ${B2C_MAX_ROWS} rows. Split it into smaller files.`] };
   const byName = new Map(trainers.map((t) => [nameKey(t.full_name), t.id]));
   const errors: string[] = [];
-  const sessions: B2CCohortRow[] = [];
-  let program = "";
-  let cohort = "";
+  const cohorts = new Map<string, B2CCohortFile>();
   rows.slice(1).forEach((cells, k) => {
     const at = (i: number) => cellText(cells?.[i]).replace(/\s+/g, " ").trim();
     if (B2C_COHORT_COLUMNS.every((_, i) => !at(i))) return; // empty row
+    const n = k + 2;
     const p: string[] = [];
-    if (!program) program = at(0);
-    if (!cohort) cohort = at(1);
-    if (at(0) && at(0).toLowerCase() !== program.toLowerCase()) p.push(`Course "${at(0)}" differs from "${program}" (one cohort per file)`);
-    if (at(1) && at(1).toLowerCase() !== cohort.toLowerCase()) p.push(`Cohort "${at(1)}" differs from "${cohort}" (one cohort per file)`);
+    if (!at(0)) p.push("Course is empty");
+    if (!at(1)) p.push("Cohort is empty");
     const date = cellDate(cells?.[3]);
     if (!date) p.push(`Date "${at(3)}" isn't a date`);
     const start = cellTime(cells?.[4]);
@@ -324,12 +200,26 @@ export function parseB2CCohortSheet(rows: Cell[][], trainers: { id: string; full
       trainer = byName.get(nameKey(at(9))) ?? "";
       if (!trainer) p.push(`Trainer "${at(9)}" isn't an active trainer profile (leave it empty for "Needs a trainer")`);
     }
-    if (p.length) errors.push(`Row ${k + 2}: ${p.join("; ")}.`);
-    else sessions.push({ session: at(2), date: date!, start_time: start!, end_time: end!, format: f, meeting_link: f === "online" ? at(7) : "", location: f === "offline" ? at(8) : "", trainer });
+    if (p.length) return void errors.push(`Row ${n}: ${p.join("; ")}.`);
+    const key = `${at(0).toLowerCase()}|${at(1).toLowerCase()}`;
+    const c = cohorts.get(key) ?? { program: at(0), cohort: at(1), sessions: [] };
+    c.sessions.push({ row: n, session: at(2), date: date!, start_time: start!, end_time: end!, format: f, meeting_link: f === "online" ? at(7) : "", location: f === "offline" ? at(8) : "", trainer });
+    cohorts.set(key, c);
   });
-  if (!errors.length && !program) errors.push("Add the course name in column A.");
-  if (!errors.length && !cohort) errors.push("Add the cohort in column B.");
-  if (!errors.length && sessions.length < B2C_COHORT_MIN) errors.push(`The file has ${sessions.length} session${sessions.length === 1 ? "" : "s"}; a cohort has at least ${B2C_COHORT_MIN}.`);
-  if (!errors.length && sessions.length > B2C_COHORT_MAX) errors.push(`The file has ${sessions.length} sessions; a cohort has at most ${B2C_COHORT_MAX}.`);
-  return errors.length ? { errors: errors.slice(0, 20) } : { program, cohort, sessions };
+  if (!errors.length && !cohorts.size) errors.push("The sheet has no sessions under the header.");
+  for (const c of errors.length ? [] : cohorts.values()) {
+    // an empty title is the session's place in the cohort, like the form's default
+    c.sessions.forEach((x, i) => (x.session ||= `Session ${i + 1}`));
+    if (c.sessions.length < B2C_COHORT_MIN) errors.push(`${c.program} ${c.cohort} has ${c.sessions.length} session in the file (row ${c.sessions[0].row}); a cohort has at least ${B2C_COHORT_MIN}.`);
+    if (c.sessions.length > B2C_COHORT_MAX) errors.push(`${c.program} ${c.cohort} has ${c.sessions.length} sessions; a cohort has at most ${B2C_COHORT_MAX}.`);
+  }
+  return errors.length ? { errors: errors.slice(0, 50) } : { cohorts: [...cohorts.values()] };
+}
+
+// The same template uploaded inside the Create a cohort form: it must hold exactly one cohort.
+export function parseB2CCohortSheet(rows: Cell[][], trainers: { id: string; full_name: string }[]): B2CCohortFile | { errors: string[] } {
+  const r = parseB2CSessionsSheet(rows, trainers);
+  if ("errors" in r) return r;
+  if (r.cohorts.length > 1) return { errors: [`The file has ${r.cohorts.length} cohorts (${r.cohorts.map((c) => `${c.program} ${c.cohort}`).join(", ")}). Fill the form with one cohort, or upload the file under Upload sessions.`] };
+  return r.cohorts[0];
 }

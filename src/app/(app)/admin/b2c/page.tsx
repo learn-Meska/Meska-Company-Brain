@@ -5,7 +5,7 @@ import { B2CCreateForm } from "@/components/b2c-create-form";
 import { requireAccess } from "@/lib/auth";
 import { db, fetchAll } from "@/lib/supabase";
 import { fmtDate } from "@/lib/format";
-import { B2C_COLUMNS, B2C_LINK_COLUMN, B2C_SHEET, B2C_STATUS, type B2CStatus } from "@/lib/b2c";
+import { B2C_COHORT_COLUMNS, B2C_COHORT_SHEET, type B2CStatus } from "@/lib/b2c";
 import { removeB2CCohort } from "./actions";
 
 type S = { program: string; cohort: string; day_number: number; date: string; status: B2CStatus; delivered: boolean; trainer_id: string | null; trainer_name: string | null };
@@ -13,19 +13,15 @@ type S = { program: string; cohort: string; day_number: number; date: string; st
 const short = (d: string) => fmtDate(d, { day: "numeric", month: "short", year: "numeric" });
 
 const GUIDE: [string, string][] = [
-  ["Program", "Program name, e.g. AI Copilot Diploma"],
-  ["Cohort", "Cohort code, e.g. W16 or O12"],
-  ["Format", "Online or Offline"],
-  ["Day #", "Day number in the cohort (1, 2, 3…); Program + Cohort + Day # is one session"],
-  ["Session", "What the day is, e.g. Onboarding, Session 1, Q&A 1"],
-  ["Date", "An Excel date"],
-  ["Weekday", "Formula from Date; not read"],
+  ["Course", "Course name, e.g. AI Copilot Diploma"],
+  ["Cohort", "Cohort code, e.g. W17. Rows with the same Course + Cohort are one cohort (at least 2 sessions)"],
+  ["Session title", "e.g. Onboarding, Session 1, Q&A 1 (empty: Session 1, 2…)"],
+  ["Date", "An Excel date (or 2027-03-01, or 01/03/2027)"],
   ["Start / End", "Excel times, End after Start"],
-  ["Location", "Online, a venue, or — for none"],
-  ["Trainer", "Trainer's name as on their profile (linked when it matches)"],
-  ["Status", Object.values(B2C_STATUS).join(", ")],
-  ["Delivered", "Yes or No (Yes only for Confirmed)"],
-  [B2C_LINK_COLUMN, "Optional column N: the session's Zoom link (https://…). Empty keeps a link added in the app"],
+  ["Format", "Online or Offline, per session"],
+  ["Zoom link", "Online sessions: optional https:// link"],
+  ["Location", "Offline sessions: required"],
+  ["Trainer", "Trainer's name as on their profile, or empty for Needs a trainer"],
 ];
 
 export default async function B2CPage() {
@@ -56,7 +52,7 @@ export default async function B2CPage() {
       <PageHeader
         kicker="B2C"
         title={<>Add B2C data</>}
-        lead={<>Create a cohort here (choose the number of sessions, then each session&apos;s title, date, time and trainer), or upload the {B2C_SHEET} Excel sheet for many at once. The file is checked against the template first; after you upload it, every session shows on the calendar as a B2C training. Uploading the sheet again updates the sessions already there.</>}
+        lead={<>Create a cohort here (choose the number of sessions, then each session&apos;s title, date, time and trainer), or upload the B2C template (the same columns) for one or more cohorts at once. The file is checked first; after you upload it, every session shows on the calendar as a B2C training. A session already on the calendar is never added twice.</>}
       />
       <section className="card space-y-4">
         <div>
@@ -69,7 +65,7 @@ export default async function B2CPage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-ds-heading">Upload sessions</h2>
-            <p className="text-sm text-muted">Sheet &quot;{B2C_SHEET}&quot;, columns A to M: {B2C_COLUMNS.join(", ")}, and an optional {B2C_LINK_COLUMN} in N. Other sheets (like Summary) are ignored.</p>
+            <p className="text-sm text-muted">The same columns as the Create a cohort table: {B2C_COHORT_COLUMNS.join(", ")} (sheet &quot;{B2C_COHORT_SHEET}&quot;). One row per session; one file can hold several cohorts. Day numbers follow each cohort&apos;s last day.</p>
           </div>
           <a href="/admin/b2c/template" className="btn-ghost btn-sm">Download empty template</a>
         </div>

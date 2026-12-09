@@ -32,7 +32,7 @@ describe("location & Zoom link", () => {
   });
 });
 
-import { B2C_COLUMNS, B2C_LINK_COLUMN, headerProblem, parseB2CCohortSheet, parseB2CRow, readB2CCohort, readB2CSession, B2C_COHORT_COLUMNS } from "@/lib/b2c";
+import { parseB2CCohortSheet, parseB2CSessionsSheet, readB2CCohort, readB2CSession, B2C_COHORT_COLUMNS } from "@/lib/b2c";
 
 describe("creating a B2C session by hand", () => {
   const base = { program: "AI Copilot Diploma", cohort: "W17", format: "online", day_number: "3", session: "Session 1", date: "2026-12-20", start_time: "19:00", end_time: "21:00" };
@@ -50,20 +50,6 @@ describe("creating a B2C session by hand", () => {
     expect(readB2CSession({ ...base, day_number: "0" })).toHaveProperty("error");
     expect(readB2CSession({ ...base, meeting_link: "zoom" })).toHaveProperty("error");
     expect(readB2CSession({ ...base, program: "" })).toEqual({ error: expect.stringMatching(/course name/) });
-  });
-});
-
-describe("the sheet's optional Zoom link column", () => {
-  it("accepts the header with or without it", () => {
-    expect(headerProblem([...B2C_COLUMNS])).toBeNull();
-    expect(headerProblem([...B2C_COLUMNS, B2C_LINK_COLUMN])).toBeNull();
-    expect(headerProblem([...B2C_COLUMNS, "Notes"])).toMatch(/extra column "Notes"/);
-  });
-  it("reads the link from column N", () => {
-    const row = ["P", "C", "Online", 1, "S1", "2026-12-20", "", "19:00", "21:00", "Online", "", "Needs trainer", "No", "https://zoom.us/j/9"];
-    expect(parseB2CRow(row, 2)).toMatchObject({ row: { meeting_link: "https://zoom.us/j/9" } });
-    expect(parseB2CRow(row.slice(0, 13), 2)).not.toHaveProperty("row.meeting_link");
-    expect(parseB2CRow([...row.slice(0, 13), "nope"], 2)).toHaveProperty("error");
   });
 });
 
@@ -117,17 +103,19 @@ describe("parseB2CCohortSheet (the cohort template)", () => {
       program: "AI Copilot Diploma",
       cohort: "W17",
       sessions: [
-        { session: "Onboarding", date: "2027-03-01", start_time: "19:00", end_time: "22:00", format: "online", meeting_link: "https://zoom.us/j/1", location: "", trainer: "t1" },
-        { session: "Session 1", date: "2027-03-08", start_time: "10:00", end_time: "14:00", format: "offline", meeting_link: "", location: "Meska office", trainer: "" },
+        { row: 2, session: "Onboarding", date: "2027-03-01", start_time: "19:00", end_time: "22:00", format: "online", meeting_link: "https://zoom.us/j/1", location: "", trainer: "t1" },
+        { row: 3, session: "Session 1", date: "2027-03-08", start_time: "10:00", end_time: "14:00", format: "offline", meeting_link: "", location: "Meska office", trainer: "" },
       ],
     });
   });
   it("refuses another header, two cohorts, unknown trainers and a single session", () => {
     expect(parseB2CCohortSheet([["Program", ...head.slice(1)]], trainers)).toEqual({ errors: [expect.stringMatching(/Column A/)] });
-    const two = parseB2CCohortSheet([head, r("A", "W1", "S", "2027-03-01", "10:00", "12:00", "Online"), r("A", "W2", "S", "2027-03-08", "10:00", "12:00", "Online")], trainers);
-    expect(two).toEqual({ errors: [expect.stringMatching(/^Row 3: Cohort "W2"/)] });
+    const two = [head, r("A", "W1", "S", "2027-03-01", "10:00", "12:00", "Online"), r("A", "W1", "S", "2027-03-08", "10:00", "12:00", "Online"), r("A", "W2", "S", "2027-03-01", "10:00", "12:00", "Online"), r("A", "w2", "S", "2027-03-08", "10:00", "12:00", "Offline", "", "Venue")];
+    expect(parseB2CCohortSheet(two, trainers)).toEqual({ errors: [expect.stringMatching(/2 cohorts \(A W1, A W2\)/)] });
+    expect(parseB2CSessionsSheet(two, trainers)).toMatchObject({ cohorts: [{ cohort: "W1", sessions: [{ row: 2 }, { row: 3 }] }, { cohort: "W2", sessions: [{ row: 4 }, { row: 5, location: "Venue" }] }] });
     const who = parseB2CCohortSheet([head, r("A", "W1", "S", "2027-03-01", "10:00", "12:00", "Online", "", "", "Nobody"), r("A", "W1", "S", "2027-03-08", "10:00", "12:00", "Hybrid")], trainers);
     expect(who).toEqual({ errors: [expect.stringMatching(/^Row 2: Trainer "Nobody"/), expect.stringMatching(/^Row 3: Format/)] });
     expect(parseB2CCohortSheet([head, r("A", "W1", "S", "2027-03-01", "10:00", "12:00", "Online")], trainers)).toEqual({ errors: [expect.stringMatching(/at least 2/)] });
+    expect(parseB2CSessionsSheet([head], trainers)).toEqual({ errors: ["The sheet has no sessions under the header."] });
   });
 });

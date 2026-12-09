@@ -2,13 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAccess, requireRole } from "@/lib/auth";
-import { db, fetchAll } from "@/lib/supabase";
+import { db } from "@/lib/supabase";
 import { audit } from "@/lib/notify";
-import { B2C_STATUS, b2cConfirmState, checkB2CSheet, nameKey, parseB2CCohortSheet, readB2CCohort, sessionKey, type B2CCohortFile, type B2CCohortRow, type B2CPrevious, type B2CRow } from "@/lib/b2c";
+import { B2C_STATUS, parseB2CCohortSheet, parseB2CSessionsSheet, readB2CCohort, type B2CCohortFile, type B2CCohortRow, type B2CNewSession, type B2CStatus } from "@/lib/b2c";
 import { isUuid } from "@/lib/format";
 import { askB2CTrainers } from "@/lib/b2c-confirm";
 import { todayISO } from "@/lib/format";
-import { readB2CCohortWorkbook, readB2CWorkbook } from "@/lib/b2c-xlsx";
+import { readB2CCohortWorkbook } from "@/lib/b2c-xlsx";
 
 const MAX_BYTES = 4 * 1024 * 1024;
 
@@ -19,122 +19,124 @@ export type B2CCheckResult = {
   valid?: boolean;
   errors?: string[];
   total?: number;
-  fresh?: number;
-  updated?: number;
-  cohorts?: { program: string; cohort: string; sessions: number; first: string; last: string }[];
+  cohorts?: { program: string; cohort: string; sessions: number; first: string; last: string; days: string }[];
   byStatus?: Record<string, number>;
-  delivered?: number;
-  unmatched?: string[];
-  preview?: B2CRow[];
+  preview?: { key: string; date: string; start_time: string; end_time: string; program: string; cohort: string; session: string; trainer: string; format: string }[];
 };
 
-// Reads and checks the uploaded file. Nothing is saved.
-async function readUpload(fd: FormData): Promise<{ error: string } | { rows: B2CRow[]; errors: string[] }> {
+type NewSession = B2CNewSession & { trainer: string | null };
+type Planned = { program: string; cohort: string; sessions: NewSession[] };
+
+const statusFor = (r: { trainer: string | null; date: string }, today: string): B2CStatus => (!r.trainer ? "needs_trainer" : r.date < today ? "confirmed" : "awaiting_trainer");
+
+async function activeTrainers() {
+  const { data } = await db().from("trainers").select("id, full_name").eq("active", true);
+  return (data ?? []) as { id: string; full_name: string }[];
+}
+
+// Reads the uploaded B2C template and plans every cohort in it like the Create a cohort form: day numbers follow
+// the cohort's last day (a new cohort starts at 1), and a session already on the calendar (same cohort, date and
+// start) is refused, so uploading the same file twice adds nothing. Nothing is saved here.
+async function planUpload(fd: FormData): Promise<{ error: string } | { planned: Planned[]; errors: string[] }> {
   const file = fd.get("file");
-  if (!(file instanceof File) || !file.size) return { error: "Choose the B2C Sessions Excel file (.xlsx) first." };
+  if (!(file instanceof File) || !file.size) return { error: "Choose the filled B2C template (.xlsx) first." };
   if (!/\.xlsx$/i.test(file.name)) return { error: "Upload the template as an Excel .xlsx file." };
   if (file.size > MAX_BYTES) return { error: "That file is over 4 MB. Split it into smaller files." };
-  const sheet = await readB2CWorkbook(await file.arrayBuffer());
+  const sheet = await readB2CCohortWorkbook(await file.arrayBuffer());
   if (!sheet) return { error: "Couldn't open that file. Save it as an Excel workbook (.xlsx) and try again." };
-  return checkB2CSheet(sheet);
+  const read = parseB2CSessionsSheet(sheet, await activeTrainers());
+  if ("errors" in read) return { planned: [], errors: read.errors };
+  const planned: Planned[] = [];
+  const errors: string[] = [];
+  for (const c of read.cohorts) {
+    const { data: have } = await db().from("b2c_sessions").select("program, cohort, day_number, date, start_time").ilike("program", c.program).ilike("cohort", c.cohort);
+    const old = (have ?? []) as { program: string; cohort: string; day_number: number; date: string; start_time: string }[];
+    // adding to a cohort already on the calendar keeps its spelling
+    if (old.length) Object.assign(c, { program: old[0].program, cohort: old[0].cohort });
+    const last = old.reduce((m, x) => Math.max(m, x.day_number), 0);
+    const taken = new Set(old.map((x) => `${x.date}|${x.start_time.slice(0, 5)}`));
+    const dup = c.sessions.filter((x) => taken.has(`${x.date}|${x.start_time}`));
+    if (dup.length) {
+      errors.push(...dup.map((x) => `Row ${x.row}: ${c.program} ${c.cohort} already has a session on ${x.date} at ${x.start_time} on the calendar.`));
+      continue;
+    }
+    const r = readB2CCohort({ program: c.program, cohort: c.cohort, first_day: String(last + 1) }, c.sessions);
+    if ("error" in r) {
+      // "Session 3: …" counts the cohort's rows in the file; name the Excel row instead
+      errors.push(r.error.replace(/^Session (\d+):/, (_, i) => `Row ${c.sessions[Number(i) - 1]?.row}:`).replace(/^(?!Row)/, `${c.program} ${c.cohort}: `));
+      continue;
+    }
+    planned.push({ program: c.program, cohort: c.cohort, sessions: r.sessions });
+  }
+  return { planned, errors };
 }
 
-async function trainerIds(): Promise<Map<string, string>> {
-  const { data } = await fetchAll<{ id: string; full_name: string }>((from, to) => db().from("trainers").select("id, full_name").order("id").range(from, to));
-  return new Map(data.map((t) => [nameKey(t.full_name), t.id]));
+// Saves planned sessions; a trainer of an upcoming session is emailed to confirm, a past one is on record as confirmed.
+async function saveSessions(meId: string, list: NewSession[], names: Map<string, string>) {
+  const today = todayISO();
+  const { data, error } = await db()
+    .from("b2c_sessions")
+    .insert(
+      list.map((r) => ({
+        program: r.program, cohort: r.cohort, format: r.format, day_number: r.day_number, session: r.session,
+        date: r.date, start_time: r.start_time, end_time: r.end_time, location: r.location, meeting_link: r.meeting_link,
+        trainer_id: r.trainer, trainer_name: r.trainer ? names.get(r.trainer) ?? null : null,
+        status: statusFor(r, today),
+        trainer_asked_at: r.trainer && r.date < today ? new Date().toISOString() : null,
+        delivered: false, imported_by: meId,
+      })),
+    )
+    .select("id");
+  const asked = !error && list.some((r) => r.trainer && r.date >= today);
+  if (asked) await askB2CTrainers(today).catch((e) => console.error("[askB2CTrainers]", e));
+  return { ids: (data ?? []).map((m) => m.id as string), error, asked };
 }
 
-// The sessions already uploaded, with their trainer and the trainer's answer.
-async function existing(rows: B2CRow[]): Promise<Map<string, B2CPrevious>> {
-  const programs = [...new Set(rows.map((r) => r.program))];
-  if (!programs.length) return new Map();
-  const { data } = await fetchAll<Pick<B2CRow, "program" | "cohort" | "day_number"> & B2CPrevious>((from, to) =>
-    db().from("b2c_sessions").select("program, cohort, day_number, trainer_id, status, trainer_asked_at, trainer_responded_at, trainer_comment").in("program", programs).order("id").range(from, to),
-  );
-  return new Map(data.map((r) => [sessionKey(r), r]));
-}
-
-// Step 1: checks the file matches the template and every row is valid, and shows what the upload will do.
+// Step 1: checks the file matches the template and every row is valid, and shows what the upload will add.
 export async function checkB2CFile(fd: FormData): Promise<B2CCheckResult> {
   await requireAccess("te.b2c");
-  const read = await readUpload(fd);
+  const read = await planUpload(fd);
   if ("error" in read) return { error: read.error };
-  const { rows, errors } = read;
-  const [ids, have] = await Promise.all([trainerIds(), existing(rows)]);
-  const cohorts = new Map<string, { program: string; cohort: string; sessions: number; first: string; last: string }>();
-  for (const r of rows) {
-    const k = `${r.program}|${r.cohort}`;
-    const c = cohorts.get(k) ?? { program: r.program, cohort: r.cohort, sessions: 0, first: r.date, last: r.date };
-    c.sessions++;
-    if (r.date < c.first) c.first = r.date;
-    if (r.date > c.last) c.last = r.date;
-    cohorts.set(k, c);
-  }
+  const today = todayISO();
+  const all = read.planned.flatMap((c) => c.sessions);
+  const names = new Map((await activeTrainers()).map((t) => [t.id, t.full_name]));
   const byStatus: Record<string, number> = {};
-  for (const r of rows) byStatus[B2C_STATUS[r.status]] = (byStatus[B2C_STATUS[r.status]] ?? 0) + 1;
-  const updated = rows.filter((r) => have.has(sessionKey(r))).length;
+  for (const r of all) byStatus[B2C_STATUS[statusFor(r, today)]] = (byStatus[B2C_STATUS[statusFor(r, today)]] ?? 0) + 1;
   return {
-    valid: errors.length === 0,
-    errors: errors.slice(0, 50),
-    total: rows.length,
-    fresh: rows.length - updated,
-    updated,
-    cohorts: [...cohorts.values()].sort((a, b) => a.first.localeCompare(b.first)),
+    valid: read.errors.length === 0 && all.length > 0,
+    errors: read.errors,
+    total: all.length,
+    cohorts: read.planned.map((c) => {
+      const d = c.sessions.map((x) => x.date).sort();
+      return { program: c.program, cohort: c.cohort, sessions: c.sessions.length, first: d[0], last: d[d.length - 1], days: `Day ${c.sessions[0].day_number}–${c.sessions[c.sessions.length - 1].day_number}` };
+    }),
     byStatus,
-    delivered: rows.filter((r) => r.delivered).length,
-    unmatched: [...new Set(rows.map((r) => r.trainer_name).filter((n): n is string => !!n && !ids.has(nameKey(n))))].sort(),
-    preview: [...rows].sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time)).slice(0, 8),
+    preview: [...all]
+      .sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time))
+      .slice(0, 8)
+      .map((r) => ({ key: `${r.program}|${r.cohort}|${r.day_number}`, date: r.date, start_time: r.start_time, end_time: r.end_time, program: r.program, cohort: r.cohort, session: r.session, trainer: r.trainer ? names.get(r.trainer) ?? "" : "", format: r.format })),
   };
 }
 
-// Step 2: saves every row of a valid file. A session already uploaded (same Program, Cohort and Day #) is updated.
+// Step 2: creates every cohort of a valid file, like the Create a cohort form.
 export async function importB2CFile(fd: FormData): Promise<B2CCheckResult> {
   const me = await requireAccess("te.b2c");
-  const read = await readUpload(fd);
+  const read = await planUpload(fd);
   if ("error" in read) return { error: read.error };
   if (read.errors.length) return { error: `The file has ${read.errors.length} problem${read.errors.length > 1 ? "s" : ""}. Check it again and fix them before uploading.` };
-  const [ids, have] = await Promise.all([trainerIds(), existing(read.rows)]);
-  const now = new Date().toISOString();
-  const today = todayISO();
-  // rebuilt from known fields only
-  const rows = read.rows.map((r) => {
-    const trainerId = r.trainer_name ? (ids.get(nameKey(r.trainer_name)) ?? null) : null;
-    return {
-      program: r.program,
-      cohort: r.cohort,
-      format: r.format,
-      day_number: r.day_number,
-      session: r.session,
-      date: r.date,
-      start_time: r.start_time,
-      end_time: r.end_time,
-      location: r.location,
-      ...(r.meeting_link ? { meeting_link: r.meeting_link } : {}),
-      trainer_name: r.trainer_name,
-      trainer_id: trainerId,
-      // a new trainer on an upcoming session confirms it themselves
-      ...b2cConfirmState(r, trainerId, have.get(sessionKey(r)), today),
-      delivered: r.delivered,
-      imported_by: me.id,
-      imported_at: now,
-    };
-  });
-  for (let i = 0; i < rows.length; i += 500) {
-    const { error } = await db().from("b2c_sessions").upsert(rows.slice(i, i + 500), { onConflict: "program,cohort,day_number", defaultToNull: false });
-    if (error) {
-      console.error("[importB2CFile]", error.message);
-      return { error: i ? `Saved ${i} sessions, then the upload stopped. Upload the file again to finish (nothing is duplicated).` : "Couldn't save the sessions. Please try again." };
-    }
+  const all = read.planned.flatMap((c) => c.sessions);
+  const names = new Map((await activeTrainers()).map((t) => [t.id, t.full_name]));
+  const saved = await saveSessions(me.id, all, names);
+  if (saved.error) {
+    console.error("[importB2CFile]", saved.error.message);
+    return { error: saved.error.code === "23505" ? "Some of these days were added meanwhile. Check the file again." : "Couldn't save the sessions. Please try again." };
   }
-  const updated = read.rows.filter((r) => have.has(sessionKey(r))).length;
-  // the trainers of new assignments are emailed to confirm
-  const asked = await askB2CTrainers(today).catch((e) => (console.error("[askB2CTrainers]", e), 0));
-  await audit(me.id, "b2c_imported", null, { sessions: rows.length, new: rows.length - updated, updated, asked });
+  await audit(me.id, "b2c_imported", null, { sessions: all.length, cohorts: read.planned.map((c) => `${c.program} ${c.cohort}`) });
   revalidatePath("/admin/b2c");
   revalidatePath("/calendar");
   revalidatePath("/me/calendar");
-  const fresh = rows.length - updated;
-  return { ok: `Uploaded ${rows.length} B2C session${rows.length === 1 ? "" : "s"}: ${fresh} new, ${updated} updated. They're on the calendar now.${asked ? ` ${asked} session${asked === 1 ? " was" : "s were"} sent to the trainer${asked === 1 ? "" : "s"} to confirm.` : ""}`, total: rows.length, fresh, updated };
+  const n = read.planned.length;
+  return { ok: `Uploaded ${all.length} B2C session${all.length === 1 ? "" : "s"} in ${n} cohort${n === 1 ? "" : "s"}. They're on the calendar now${saved.asked ? ", and their trainers were emailed to confirm" : ""}.`, total: all.length };
 }
 
 // Removes every uploaded session of one cohort, e.g. after uploading the wrong file.
@@ -158,7 +160,7 @@ export async function removeB2CCohort(fd: FormData): Promise<{ error?: string; o
   return { ok: `Removed ${program} ${cohort} (${n} session${n === 1 ? "" : "s"}).` };
 }
 
-// Creates one session straight from the form on /admin/b2c (no sheet). Program + Cohort + Day # must be new.
+// Creates a cohort straight from the form on /admin/b2c. Program + Cohort + Day # must be new.
 // A trainer of an upcoming session is emailed to confirm; a past one is put on record as confirmed.
 export async function createB2CCohort(fd: FormData): Promise<{ error?: string; ok?: string }> {
   const me = await requireAccess("te.b2c");
@@ -188,27 +190,11 @@ export async function createB2CCohort(fd: FormData): Promise<{ error?: string; o
   const days = sessions.map((s) => s.day_number);
   const { data: same } = await db().from("b2c_sessions").select("day_number").ilike("program", program).ilike("cohort", cohort).in("day_number", days);
   if (same?.length) return { error: `${program} ${cohort} already has Day ${(same as { day_number: number }[]).map((x) => x.day_number).sort((a, b) => a - b).join(", ")}. Start from a later day number.` };
-  const today = todayISO();
-  const { data: made, error } = await db()
-    .from("b2c_sessions")
-    .insert(
-      sessions.map((r) => {
-        const past = r.date < today;
-        return {
-          program: r.program, cohort: r.cohort, format: r.format, day_number: r.day_number, session: r.session,
-          date: r.date, start_time: r.start_time, end_time: r.end_time, location: r.location, meeting_link: r.meeting_link,
-          trainer_id: r.trainer, trainer_name: r.trainer ? names.get(r.trainer)! : null,
-          status: !r.trainer ? "needs_trainer" : past ? "confirmed" : "awaiting_trainer",
-          trainer_asked_at: r.trainer && past ? new Date().toISOString() : null,
-          delivered: false, imported_by: me.id,
-        };
-      }),
-    )
-    .select("id");
-  if (error || !made) return { error: error?.code === "23505" ? `Some of these days already exist in ${program} ${cohort}. Start from a later day number.` : "Couldn't create the cohort. Please try again." };
-  const upcoming = sessions.some((r) => r.trainer && r.date >= today);
-  if (upcoming) await askB2CTrainers(today).catch((e) => console.error("[askB2CTrainers]", e));
-  await audit(me.id, "b2c_session_created", null, { title: `${program} ${cohort} — ${sessions.length} sessions`, sessions: made.map((m) => m.id) });
+  const saved = await saveSessions(me.id, sessions, names);
+  const { ids: made, error } = saved;
+  if (error) return { error: error.code === "23505" ? `Some of these days already exist in ${program} ${cohort}. Start from a later day number.` : "Couldn't create the cohort. Please try again." };
+  const upcoming = saved.asked;
+  await audit(me.id, "b2c_session_created", null, { title: `${program} ${cohort} — ${sessions.length} sessions`, sessions: made });
   revalidatePath("/admin/b2c");
   revalidatePath("/calendar");
   revalidatePath("/me/calendar");
@@ -216,13 +202,13 @@ export async function createB2CCohort(fd: FormData): Promise<{ error?: string; o
   return { ok: `Created ${program} ${cohort}: ${sessions.length} sessions (Day ${days[0]}–${days[days.length - 1]}). They're on the calendar now${upcoming ? ", and their trainers were emailed to confirm" : ""}${open ? `; ${open} still need${open === 1 ? "s" : ""} a trainer` : ""}.` };
 }
 
-// Reads a filled B2C Cohort template into the Create a cohort form (nothing is saved here): the person checks the
+// Reads a filled B2C template into the Create a cohort form (nothing is saved here): the person checks the
 // sessions in the form and presses Create cohort, which runs the same checks as a cohort typed by hand.
 export async function readB2CCohortFile(fd: FormData): Promise<{ error?: string; errors?: string[]; cohort?: B2CCohortFile }> {
   await requireAccess("te.b2c");
   const file = fd.get("file");
-  if (!(file instanceof File) || !file.size) return { error: "Choose the filled B2C Cohort template (.xlsx) first." };
-  if (!/\.xlsx$/i.test(file.name)) return { error: "Upload the cohort template as an Excel .xlsx file." };
+  if (!(file instanceof File) || !file.size) return { error: "Choose the filled B2C template (.xlsx) first." };
+  if (!/\.xlsx$/i.test(file.name)) return { error: "Upload the template as an Excel .xlsx file." };
   if (file.size > MAX_BYTES) return { error: "That file is over 4 MB." };
   const sheet = await readB2CCohortWorkbook(await file.arrayBuffer());
   if (!sheet) return { error: "Couldn't read that file. Save it as an Excel .xlsx and try again." };
