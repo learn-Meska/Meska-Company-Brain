@@ -137,6 +137,24 @@ describe("emails and access", () => {
     expect(h.sent.slice(0, 2).map((s) => [s.to, !!s.link])).toEqual([[["a1@test", "both@test"], true], [["te@test"], false]]);
     expect(h.sent.every((s) => s.files.length === 1)).toBe(true);
   });
+  it("the session's own trainer gets their copy with the Excel, linked to their session, without the trainer row", async () => {
+    h.fake.tables.trainers = [{ id: "t1", user_id: null, email: "sara@test", full_name: "Sara" }, { id: "t2", user_id: "a1", email: "x@test", full_name: "Admin Trainer" }];
+    h.fake.tables.b2c_sessions[0].trainer_id = "t2";
+    expect(await sendFeedbackReports(now)).toBe(2);
+    const mine = h.sent.filter((x) => x.to.includes("sara@test"));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ to: ["sara@test"], link: `/me/bookings/${B2B}` });
+    expect(mine[0].subject).toMatch(/^Your participant feedback: /);
+    expect(mine[0].files[0].filename).toMatch(/\.xlsx$/);
+    // a trainer who is also an admin gets the admins' copy only
+    expect(h.sent.filter((x) => x.to.includes("a1@test"))).toHaveLength(2);
+    // with nobody on the team list, the trainer still gets it
+    h.fake.tables.settings = [];
+    h.fake.tables.bookings[0].feedback_emailed_at = null;
+    h.sent = [];
+    expect(await sendFeedbackReports(now)).toBe(1);
+    expect(h.sent.map((x) => x.to)).toEqual([["sara@test"]]);
+  });
   it("sends an updated copy when a later answer arrives", async () => {
     await sendFeedbackReports(now);
     h.fake.tables.feedback_responses.push({ ...r("x9", 7, "2026-12-01T05:30:00+00:00"), booking_id: B2B, bookings: h.fake.tables.bookings[0] });
