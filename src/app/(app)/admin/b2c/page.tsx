@@ -2,7 +2,7 @@ import { PageHeader } from "@/components/page-header";
 import { Form, Submit } from "@/components/form";
 import { B2CUploader } from "@/components/b2c-uploader";
 import { B2CCreateForm } from "@/components/b2c-create-form";
-import { requireRole } from "@/lib/auth";
+import { requireAccess } from "@/lib/auth";
 import { db, fetchAll } from "@/lib/supabase";
 import { fmtDate } from "@/lib/format";
 import { B2C_COLUMNS, B2C_LINK_COLUMN, B2C_SHEET, B2C_STATUS, type B2CStatus } from "@/lib/b2c";
@@ -29,7 +29,8 @@ const GUIDE: [string, string][] = [
 ];
 
 export default async function B2CPage() {
-  await requireRole("admin");
+  const me = await requireAccess("te.b2c");
+  const canRemove = me.role === "admin";
   const { data } = await fetchAll<S>((from, to) => db().from("b2c_sessions").select("program, cohort, day_number, date, status, delivered, trainer_id, trainer_name").order("id").range(from, to));
   const { data: active } = await db().from("trainers").select("id, full_name").eq("active", true).order("full_name");
   const lastDay = new Map<string, { program: string; cohort: string; lastDay: number }>();
@@ -120,11 +121,13 @@ export default async function B2CPage() {
                 <td className="text-right tabular-nums">{c.delivered}</td>
                 <td className="text-right tabular-nums">{c.needs}</td>
                 <td className="text-right">
-                  <Form action={removeB2CCohort}>
-                    <input type="hidden" name="program" value={c.program} />
-                    <input type="hidden" name="cohort" value={c.cohort} />
-                    <Submit className="btn-ghost btn-sm" pending="Removing…">Remove</Submit>
-                  </Form>
+                  {canRemove && (
+                    <Form action={removeB2CCohort}>
+                      <input type="hidden" name="program" value={c.program} />
+                      <input type="hidden" name="cohort" value={c.cohort} />
+                      <Submit className="btn-ghost btn-sm" pending="Removing…">Remove</Submit>
+                    </Form>
+                  )}
                 </td>
               </tr>
             ))}

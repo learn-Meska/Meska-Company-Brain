@@ -32,7 +32,7 @@ describe("location & Zoom link", () => {
   });
 });
 
-import { B2C_COLUMNS, B2C_LINK_COLUMN, headerProblem, parseB2CRow, readB2CCohort, readB2CSession } from "@/lib/b2c";
+import { B2C_COLUMNS, B2C_LINK_COLUMN, headerProblem, parseB2CCohortSheet, parseB2CRow, readB2CCohort, readB2CSession, B2C_COHORT_COLUMNS } from "@/lib/b2c";
 
 describe("creating a B2C session by hand", () => {
   const base = { program: "AI Copilot Diploma", cohort: "W17", format: "online", day_number: "3", session: "Session 1", date: "2026-12-20", start_time: "19:00", end_time: "21:00" };
@@ -101,5 +101,33 @@ describe("readB2CCohort", () => {
   });
   it("stops past day 100", () => {
     expect(readB2CCohort({ ...shared, first_day: "100" }, [row("2026-12-20"), row("2026-12-27")])).toHaveProperty("error");
+  });
+});
+
+describe("parseB2CCohortSheet (the cohort template)", () => {
+  const head = [...B2C_COHORT_COLUMNS];
+  const trainers = [{ id: "t1", full_name: "Hesham Nabil" }];
+  const r = (...c: unknown[]) => c;
+  it("reads one cohort with mixed formats and matches trainers by name", () => {
+    const out = parseB2CCohortSheet(
+      [head, r("AI Copilot Diploma", "W17", "Onboarding", "2027-03-01", "19:00", "22:00", "Online", "https://zoom.us/j/1", "", "hesham  nabil"), r("AI Copilot Diploma", "W17", "Session 1", "08/03/2027", 0.4166666, 0.5833333, "Offline", "", "Meska office", ""), r()],
+      trainers,
+    );
+    expect(out).toEqual({
+      program: "AI Copilot Diploma",
+      cohort: "W17",
+      sessions: [
+        { session: "Onboarding", date: "2027-03-01", start_time: "19:00", end_time: "22:00", format: "online", meeting_link: "https://zoom.us/j/1", location: "", trainer: "t1" },
+        { session: "Session 1", date: "2027-03-08", start_time: "10:00", end_time: "14:00", format: "offline", meeting_link: "", location: "Meska office", trainer: "" },
+      ],
+    });
+  });
+  it("refuses another header, two cohorts, unknown trainers and a single session", () => {
+    expect(parseB2CCohortSheet([["Program", ...head.slice(1)]], trainers)).toEqual({ errors: [expect.stringMatching(/Column A/)] });
+    const two = parseB2CCohortSheet([head, r("A", "W1", "S", "2027-03-01", "10:00", "12:00", "Online"), r("A", "W2", "S", "2027-03-08", "10:00", "12:00", "Online")], trainers);
+    expect(two).toEqual({ errors: [expect.stringMatching(/^Row 3: Cohort "W2"/)] });
+    const who = parseB2CCohortSheet([head, r("A", "W1", "S", "2027-03-01", "10:00", "12:00", "Online", "", "", "Nobody"), r("A", "W1", "S", "2027-03-08", "10:00", "12:00", "Hybrid")], trainers);
+    expect(who).toEqual({ errors: [expect.stringMatching(/^Row 2: Trainer "Nobody"/), expect.stringMatching(/^Row 3: Format/)] });
+    expect(parseB2CCohortSheet([head, r("A", "W1", "S", "2027-03-01", "10:00", "12:00", "Online")], trainers)).toEqual({ errors: [expect.stringMatching(/at least 2/)] });
   });
 });

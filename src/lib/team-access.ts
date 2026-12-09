@@ -23,6 +23,7 @@ export const ACCESS: Record<Team, AccessDef[]> = {
     { key: "te.cancel", label: "Cancel trainings", hint: "Cancel one day or a whole training" },
     { key: "te.certificates", label: "Manage certificates", hint: "Create, check and send the certificates of any training. Counts only where it is ticked, even for admins" },
     { key: "te.audio", label: "Upload session audio", hint: "Add audio recordings to any confirmed training day once it has started, even after it's delivered" },
+    { key: "te.b2c", label: "Add B2C data", hint: "Create B2C cohorts and upload the B2C sheets. Counts only where it is ticked (company admins always have it)" },
     { key: "te.find", label: "Find a trainer & calendar", hint: "Search free trainers and see the calendar" },
     { key: "te.trainers", label: "Manage trainer profiles", hint: "Create and edit profiles, scores, photo/CV, invite trainers" },
     { key: "te.compensation", label: "Compensation", hint: "Add, edit and delete compensation lines" },
@@ -54,7 +55,7 @@ export const ACCESS: Record<Team, AccessDef[]> = {
 // Training Excellence accesses: the dashboard, Find a trainer & calendar, session audio, certificates and the
 // location & Zoom link of upcoming days.
 export const OPERATIONS_LABEL = "Operations Coordinator";
-export const OPERATIONS_ACCESS = ["te.dashboard", "te.find", "te.audio", "te.certificates", "te.location"] as const;
+export const OPERATIONS_ACCESS = ["te.dashboard", "te.find", "te.audio", "te.certificates", "te.location", "te.b2c"] as const;
 
 const ALL_KEYS = TEAMS.flatMap((t) => ACCESS[t].map((a) => a.key));
 export const portalOf = (key: string): Team | null => TEAMS.find((t) => ACCESS[t].some((a) => a.key === key)) ?? null;
@@ -122,6 +123,8 @@ export function hasAccess(u: Actor, key: string) {
   if (!team || u.role !== team) return false;
   // a company admin previewing a portal sees it as its admin would
   if (u.real_role === "admin") return true;
+  // Add B2C data was a company-admin page: portal admins get it only where it is ticked
+  if (key === "te.b2c") return (u.permissions ?? []).includes(key);
   return (u.team_admin_of ?? []).includes(team) || (u.permissions ?? []).includes(key);
 }
 

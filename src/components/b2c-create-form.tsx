@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { createB2CCohort } from "@/app/(app)/admin/b2c/actions";
+import { useRef, useState, useTransition } from "react";
+import { createB2CCohort, readB2CCohortFile } from "@/app/(app)/admin/b2c/actions";
 import { Form, Submit } from "@/components/form";
 
 type Fmt = "online" | "offline";
@@ -50,6 +50,32 @@ export function B2CCreateForm({ trainers, cohorts }: { trainers: { id: string; f
   const placeToOffline = () => setRows((r) => r.map((x) => (x.format === "offline" ? { ...x, location: place } : x)));
   const online = rows.filter((x) => x.format === "online").length;
 
+  // Fill the form from a filled B2C Cohort template; nothing is saved until Create cohort.
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [reading, startReading] = useTransition();
+  const [fileNote, setFileNote] = useState<{ ok?: string; errors?: string[] } | null>(null);
+  const fillFromFile = (file: File | undefined) => {
+    if (!file) return;
+    const fd = new FormData();
+    fd.set("file", file);
+    setFileNote(null);
+    startReading(async () => {
+      try {
+        const r = await readB2CCohortFile(fd);
+        if (r.cohort) {
+          const c = r.cohort;
+          setProgram(c.program);
+          setCohort(c.cohort);
+          setRows(c.sessions.map((x, i) => ({ ...x, session: x.session || `Session ${i + 1}`, format: x.format === "offline" ? "offline" : "online" })));
+          setFileNote({ ok: `Filled ${c.sessions.length} sessions of ${c.program} ${c.cohort} from ${file.name}. Check them below, then press Create cohort.` });
+        } else setFileNote({ errors: r.errors ?? [r.error ?? "Couldn't read that file."] });
+      } catch {
+        setFileNote({ errors: ["Something went wrong. Check your connection and try again."] });
+      }
+      if (fileInput.current) fileInput.current.value = "";
+    });
+  };
+
   async function submit(fd: FormData) {
     const r = await createB2CCohort(fd);
     if (!r.error) {
@@ -60,6 +86,7 @@ export function B2CCreateForm({ trainers, cohorts }: { trainers: { id: string; f
       setLink("");
       setPlace("");
       setFormKey((k) => k + 1);
+      setFileNote(null);
     }
     return r;
   }
@@ -67,6 +94,23 @@ export function B2CCreateForm({ trainers, cohorts }: { trainers: { id: string; f
   return (
     <Form action={submit} className="space-y-5">
       <input type="hidden" name="sessions" value={JSON.stringify(rows)} />
+      <div className="rounded-xl border border-dashed border-ds-border bg-ds-subtle/60 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="mr-auto text-sm text-ds-text"><b className="text-ds-heading">Have it in Excel?</b> Fill the cohort template (same fields as this form, one row per session) and upload it to fill the form.</p>
+          <a href="/admin/b2c/cohort-template" className="btn-quiet btn-sm">Download cohort template</a>
+          <label className={`btn-quiet btn-sm cursor-pointer ${reading ? "pointer-events-none opacity-50" : ""}`}>
+            {reading ? "Reading…" : "Upload filled template"}
+            <input ref={fileInput} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={(e) => fillFromFile(e.target.files?.[0])} />
+          </label>
+        </div>
+        {fileNote?.ok && <p className="mt-2 rounded-xl bg-good-bg px-3 py-2 text-sm text-good">{fileNote.ok}</p>}
+        {fileNote?.errors && (
+          <div className="mt-2 rounded-xl bg-bad-bg px-3 py-2 text-sm text-bad">
+            <p className="font-semibold">Fix the file and upload it again. Nothing was filled.</p>
+            <ul className="mt-1 list-disc pl-5">{fileNote.errors.map((e) => <li key={e}>{e}</li>)}</ul>
+          </div>
+        )}
+      </div>
       <div key={formKey} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="sm:col-span-2">
           <label className="label">Course name</label>

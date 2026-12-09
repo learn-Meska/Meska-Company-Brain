@@ -13,12 +13,20 @@ vi.mock("@/lib/supabase", async () => {
   const real = await vi.importActual<typeof import("@/lib/supabase")>("@/lib/supabase");
   return { db: () => h.fake.client, fetchAll: real.fetchAll, authClient: async () => ({}) };
 });
-vi.mock("@/lib/auth", () => ({
+vi.mock("@/lib/auth", async () => {
+  const { hasAccess } = await vi.importActual<typeof import("@/lib/team-access")>("@/lib/team-access");
+  return {
+  requireAccess: async (...keys: string[]) => {
+    const u = { team_admin_of: [], permissions: [], real_role: h.me.role, ...h.me };
+    if (!keys.some((k) => hasAccess(u, k))) throw new Error("NEXT_REDIRECT /");
+    return h.me;
+  },
   requireRole: async (...roles: string[]) => {
     if (!roles.includes(h.me.role)) throw new Error("NEXT_REDIRECT /");
     return h.me;
   },
-}));
+};
+});
 vi.mock("@/lib/notify", () => ({ audit: async (_a: string, action: string) => void h.audits.push(action) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
@@ -109,9 +117,15 @@ describe("B2C upload", () => {
     expect(checkB2CSheet(sheet!).errors).toEqual(["The sheet has no sessions under the header."]);
   });
 
-  it("is for company admins only", async () => {
+  it("is for Add B2C data (company admins and the Operations Coordinator); removing a cohort is for company admins", async () => {
     h.me = { id: "te-1", role: "approver" };
     await expect(checkB2CFile(await workbook(sample()))).rejects.toThrow("NEXT_REDIRECT");
     await expect(importB2CFile(await workbook(sample()))).rejects.toThrow("NEXT_REDIRECT");
+    h.me = { id: "ops-1", role: "operations" };
+    expect((await checkB2CFile(await workbook(sample()))).valid).toBe(true);
+    const fd = new FormData();
+    fd.set("program", "AI Copilot Diploma");
+    fd.set("cohort", "W16");
+    await expect(removeB2CCohort(fd)).rejects.toThrow("NEXT_REDIRECT");
   });
 });

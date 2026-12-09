@@ -288,3 +288,48 @@ export function readB2CCohort(
   }
   return { sessions: order.map(({ s }, k) => ({ ...s, day_number: first + k })) };
 }
+
+// The cohort template: exactly the Create a cohort form's fields, one row per session of ONE cohort. Uploading it
+// fills the form, which is then checked and created like a cohort typed by hand (readB2CCohort).
+export const B2C_COHORT_SHEET = "B2C Cohort";
+export const B2C_COHORT_COLUMNS = ["Course", "Cohort", "Session title", "Date", "Start", "End", "Format", "Zoom link", "Location", "Trainer"] as const;
+export type B2CCohortFile = { program: string; cohort: string; sessions: B2CCohortRow[] };
+export function parseB2CCohortSheet(rows: Cell[][], trainers: { id: string; full_name: string }[]): B2CCohortFile | { errors: string[] } {
+  const head = (rows[0] ?? []).map((c) => cellText(c).trim());
+  const wrong = B2C_COHORT_COLUMNS.findIndex((c, i) => (head[i] ?? "").toLowerCase() !== c.toLowerCase());
+  if (wrong >= 0) return { errors: [`Row 1 must be the template's header: ${B2C_COHORT_COLUMNS.join(", ")}. Column ${String.fromCharCode(65 + wrong)} is "${head[wrong] ?? ""}", not "${B2C_COHORT_COLUMNS[wrong]}". Download the cohort template and copy your rows into it.`] };
+  const byName = new Map(trainers.map((t) => [nameKey(t.full_name), t.id]));
+  const errors: string[] = [];
+  const sessions: B2CCohortRow[] = [];
+  let program = "";
+  let cohort = "";
+  rows.slice(1).forEach((cells, k) => {
+    const at = (i: number) => cellText(cells?.[i]).replace(/\s+/g, " ").trim();
+    if (B2C_COHORT_COLUMNS.every((_, i) => !at(i))) return; // empty row
+    const p: string[] = [];
+    if (!program) program = at(0);
+    if (!cohort) cohort = at(1);
+    if (at(0) && at(0).toLowerCase() !== program.toLowerCase()) p.push(`Course "${at(0)}" differs from "${program}" (one cohort per file)`);
+    if (at(1) && at(1).toLowerCase() !== cohort.toLowerCase()) p.push(`Cohort "${at(1)}" differs from "${cohort}" (one cohort per file)`);
+    const date = cellDate(cells?.[3]);
+    if (!date) p.push(`Date "${at(3)}" isn't a date`);
+    const start = cellTime(cells?.[4]);
+    const end = cellTime(cells?.[5]);
+    if (!start) p.push(`Start "${at(4)}" isn't a time`);
+    if (!end) p.push(`End "${at(5)}" isn't a time`);
+    const f = at(6).toLowerCase();
+    if (f !== "online" && f !== "offline") p.push(`Format must be Online or Offline, not "${at(6)}"`);
+    let trainer = "";
+    if (at(9)) {
+      trainer = byName.get(nameKey(at(9))) ?? "";
+      if (!trainer) p.push(`Trainer "${at(9)}" isn't an active trainer profile (leave it empty for "Needs a trainer")`);
+    }
+    if (p.length) errors.push(`Row ${k + 2}: ${p.join("; ")}.`);
+    else sessions.push({ session: at(2), date: date!, start_time: start!, end_time: end!, format: f, meeting_link: f === "online" ? at(7) : "", location: f === "offline" ? at(8) : "", trainer });
+  });
+  if (!errors.length && !program) errors.push("Add the course name in column A.");
+  if (!errors.length && !cohort) errors.push("Add the cohort in column B.");
+  if (!errors.length && sessions.length < B2C_COHORT_MIN) errors.push(`The file has ${sessions.length} session${sessions.length === 1 ? "" : "s"}; a cohort has at least ${B2C_COHORT_MIN}.`);
+  if (!errors.length && sessions.length > B2C_COHORT_MAX) errors.push(`The file has ${sessions.length} sessions; a cohort has at most ${B2C_COHORT_MAX}.`);
+  return errors.length ? { errors: errors.slice(0, 20) } : { program, cohort, sessions };
+}
