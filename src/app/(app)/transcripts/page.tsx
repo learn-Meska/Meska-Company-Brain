@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { AutoSelect } from "@/components/auto-select";
-import { requireAccess } from "@/lib/auth";
+import { can, requireUser } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { seesTranscripts } from "@/lib/team-access";
 import { isAudioPath, isTranscriptPath } from "@/lib/files";
 import { isMonth, todayISO } from "@/lib/format";
 import { db, fetchAll } from "@/lib/supabase";
@@ -14,7 +16,9 @@ const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("e
 
 // Every delivered training day by month and week, with its transcript PDF, or why there is none.
 export default async function TranscriptsPage({ searchParams }: PageProps<"/transcripts">) {
-  await requireAccess("te.dashboard");
+  const me = await requireUser();
+  if (!seesTranscripts(me)) redirect("/");
+  const team = can(me, "te.dashboard");
   const params = await searchParams;
   const today = todayISO();
 
@@ -111,7 +115,7 @@ export default async function TranscriptsPage({ searchParams }: PageProps<"/tran
                   <tr key={r.id}>
                     <td className="whitespace-nowrap">{dayLabel(r.date)}</td>
                     <td className="font-medium">{r.client}</td>
-                    <td><Link href={`/bookings/${r.id}`} className="text-blue hover:underline">{r.program_name}</Link></td>
+                    <td>{team ? <Link href={`/bookings/${r.id}`} className="text-blue hover:underline">{r.program_name}</Link> : r.program_name}</td>
                     <td>Day {r.day_number}</td>
                     <td>{r.trainers?.full_name ?? "—"}</td>
                     <td>

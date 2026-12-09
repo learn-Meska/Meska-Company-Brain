@@ -45,6 +45,7 @@ export const ACCESS: Record<Team, AccessDef[]> = {
     { key: "content.view", label: "View content requests", hint: "See deals, audience, training outline and training days" },
     { key: "content.write", label: "Write content", hint: "Write the guide and upload or delete files" },
     { key: "content.submit", label: "Submit content", hint: "Send the content to trainers; members need a content admin's approval first" },
+    { key: "content.transcripts", label: "View transcripts", hint: "Open the Transcripts page and download any session transcript PDF (nothing else from Training Excellence)" },
     { key: "content.emails", label: "Get emails", hint: "New deal and content emails" },
   ],
 };
@@ -125,6 +126,11 @@ export function hasAccess(u: Actor, key: string) {
 // Certificates stay with the people they were given to: the "Manage certificates" tick counts only where it was
 // ticked (never implied for company or portal admins), on top of the managers list in settings.certificates.
 export const tickedCertificates = (u: Pick<Actor, "permissions">) => (u.permissions ?? []).includes("te.certificates");
+
+// The Transcripts page: Training Excellence's dashboard access, or "View transcripts" in Content. The Content tick
+// works in whichever view its holder is using (it is only a read of the transcript PDFs).
+export const seesTranscripts = (u: Actor & { views?: string[] }) =>
+  hasAccess(u, "te.dashboard") || hasAccess(u, "content.transcripts") || (!!u.views?.includes("content") && (u.permissions ?? []).includes("content.transcripts"));
 
 export const hasAnyAccess = (u: Actor, ...keys: string[]) => keys.some((k) => hasAccess(u, k));
 
