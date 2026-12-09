@@ -1,3 +1,4 @@
+import { seesTranscripts } from "@/lib/team-access";
 import { Bell } from "@/components/bell";
 import { managesCertificates } from "@/lib/certificates";
 import { Nav, type NavItem } from "@/components/nav";
@@ -11,7 +12,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const items: NavItem[] = [];
   const has = (k: string) => can(u, k);
   if (u.role !== "trainer") {
-    if (has("te.dashboard")) items.push({ href: "/dashboard", label: "Dashboard" }, { href: "/transcripts", label: "Transcripts" });
+    if (has("te.dashboard")) items.push({ href: "/dashboard", label: "Dashboard" });
+    if (seesTranscripts(u)) items.push({ href: "/transcripts", label: "Transcripts" });
     if (has("te.compensation")) items.push({ href: "/compensation", label: "Compensation" });
     // Training Excellence and admins follow every training on the dashboard; Growth sends deals and has its own list.
     if (u.role === "growth" && has("growth.new_deal")) items.push({ href: "/request", label: "New deal" });

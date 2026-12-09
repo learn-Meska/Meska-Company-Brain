@@ -86,7 +86,7 @@ describe("categories", () => {
   it("a portal admin gets every access of the portal, and keeps them when made a member again", () => {
     const lead = applyCategory({ roles: [] }, "content", [], true);
     expect(lead.team_admin_of).toEqual(["content"]);
-    expect(lead.permissions).toEqual(["content.view", "content.write", "content.submit", "content.emails"]);
+    expect(lead.permissions).toEqual(["content.view", "content.write", "content.submit", "content.transcripts", "content.emails"]);
     expect(applyCategory(lead, "content", lead.permissions, false)).toEqual({ ...lead, team_admin_of: [] });
   });
 

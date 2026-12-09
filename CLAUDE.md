@@ -103,7 +103,7 @@ Env vars are listed in `.env.example`. `.env.local` is gitignored, and productio
 
 **Creating B2C sessions.** Besides the sheet, `/admin/b2c` has a Create a session form (`createB2CSession`, rules `readB2CSession` in `src/lib/b2c.ts`): course, cohort, day #, session, date, time, online (Zoom link) or offline (location), optional trainer (emailed to confirm). The sheet has an optional column N "Zoom link"; an empty cell keeps a link set in the app (`defaultToNull: false`).
 
-**Transcripts (`/transcripts`, `te.dashboard`).** Every confirmed training day up to today by month, client and week, with its transcript PDF (`/transcripts/[id]` redirects to a 5-minute signed URL; `isTranscriptPath` in `src/lib/files.ts`), "Transcribing at 5 PM" when audio is waiting, or "No audio file attached".
+**Transcripts (`/transcripts`, `seesTranscripts`: `te.dashboard`, or the Content access `content.transcripts` "View transcripts", which works in any view its holder uses; without the dashboard the training name isn't a link).** Every confirmed training day up to today by month, client and week, with its transcript PDF (`/transcripts/[id]` redirects to a 5-minute signed URL; `isTranscriptPath` in `src/lib/files.ts`), "Transcribing at 5 PM" when audio is waiting, or "No audio file attached".
 
 **Files.** Uploads go straight from the browser to Supabase Storage through one-time signed upload URLs (`create*Upload` → `record*`/`save*` server actions), so they skip Vercel's body-size limit. The trainer bio PDF (`/trainers/[id]/bio`, built with `@react-pdf/renderer`) reads its fonts from `src/fonts` at runtime, which `next.config.ts` traces into the build.
 

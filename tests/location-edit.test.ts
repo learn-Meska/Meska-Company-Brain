@@ -66,3 +66,15 @@ describe("the sheet's optional Zoom link column", () => {
     expect(parseB2CRow([...row.slice(0, 13), "nope"], 2)).toHaveProperty("error");
   });
 });
+
+import { seesTranscripts } from "@/lib/team-access";
+
+describe("who opens the Transcripts page", () => {
+  const person = (role: string, permissions: string[], views: string[]) => ({ id: "x", role, real_role: role, permissions, views });
+  it("Training Excellence with the dashboard, and Content with View transcripts in any view", () => {
+    expect(seesTranscripts(person("approver", ["te.dashboard"], ["approver"]))).toBe(true);
+    expect(seesTranscripts(person("growth", ["growth.new_deal", "content.transcripts"], ["growth", "content"]))).toBe(true);
+    expect(seesTranscripts(person("growth", ["growth.new_deal", "content.view"], ["growth", "content"]))).toBe(false);
+    expect(seesTranscripts(person("approver", ["te.find"], ["approver"]))).toBe(false);
+  });
+});
