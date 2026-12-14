@@ -1,4 +1,5 @@
 import { seesTranscripts } from "@/lib/team-access";
+import { booksShooting } from "@/lib/shooting";
 import { Bell } from "@/components/bell";
 import { managesCertificates } from "@/lib/certificates";
 import { Nav, type NavItem } from "@/components/nav";
@@ -23,11 +24,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (has("te.find")) items.push({ href: "/find", label: "Find a trainer" });
     // Growth and Content have the calendar (read-only); Growth has no trainer list: it checks availability and follows its own deals.
     if (seesCalendar(u)) items.push({ href: "/calendar", label: "Calendar" });
+    // Company admins and the people "Book shooting" was given to book video shootings on training days.
+    if (booksShooting(u)) items.push({ href: "/shootings", label: "Shootings" });
     if (u.role === "growth") items.push({ href: "/bookings", label: { all: "All bookings", team: "Team bookings", own: "My bookings" }[dealScope(u)] });
     if (has("te.trainers") || has("te.find") || has("te.assign")) items.push({ href: "/trainers", label: "Trainers" });
     if (has("content.view")) items.push({ href: "/content", label: "Content requests" });
     if (canEditSettings(u)) items.push({ href: "/admin/feedback-form", label: "Feedback form" });
     if (await managesCertificates(u)) items.push({ href: "/admin/certificates", label: "Certificates" });
+    if (u.role === "growth") items.push({ href: "/feedback", label: "Feedback" });
     if (u.role === "admin") items.push({ href: "/feedback", label: "Feedback" }, { href: "/admin/settings", label: "Scoring & lists" }, { href: "/admin/users", label: "Team & access" }, { href: "/admin/b2c", label: "Add B2C data" }, { href: "/admin/feedback", label: "Feedback import" }, { href: "/admin/logs", label: "Activity log" });
     else {
       if (canEditSettings(u)) items.push({ href: "/admin/settings", label: "Scoring & lists" });

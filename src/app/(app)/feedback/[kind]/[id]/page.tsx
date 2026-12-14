@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FeedbackResults } from "@/components/feedback-results";
 import { PageHeader } from "@/components/page-header";
-import { requireRole } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { seesFeedbackDashboard } from "@/lib/team-access";
 import { summarize, type Response } from "@/lib/feedback";
 import { programKey, responseTable } from "@/lib/feedback-report";
 import { loadFeedbackSession } from "@/lib/feedback-sessions";
@@ -10,7 +12,7 @@ import { fmtDate, fmtTime, isUuid } from "@/lib/format";
 
 // One session's feedback: the summary and every answer sent.
 export default async function FeedbackSessionPage({ params }: PageProps<"/feedback/[kind]/[id]">) {
-  await requireRole("admin");
+  if (!seesFeedbackDashboard(await requireUser())) redirect("/");
   const { kind, id } = await params;
   if (!isUuid(id) || (kind !== "b2b" && kind !== "b2c")) notFound();
   const s = await loadFeedbackSession(kind, id);

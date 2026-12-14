@@ -28,6 +28,9 @@ vi.mock("@/lib/auth", async () => {
 };
 });
 vi.mock("@/lib/notify", () => ({ audit: async (_a: string, action: string) => void h.audits.push(action) }));
+// shooting alerts are sent after the response; nothing to send in these flows
+vi.mock("@/lib/shooting-alerts", () => ({ sendShootingAlerts: async () => 0 }));
+vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 const { checkB2CFile, importB2CFile, removeB2CCohort } = await import("../src/app/(app)/admin/b2c/actions");

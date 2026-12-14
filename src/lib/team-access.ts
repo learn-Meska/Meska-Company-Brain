@@ -37,6 +37,11 @@ export const ACCESS: Record<Team, AccessDef[]> = {
     { key: "growth.deal_value", label: "See deal value", hint: "Value and training outline on deals" },
     { key: "growth.emails", label: "Get emails", hint: "Emails about trainings they're on" },
     {
+      key: "growth.shooting",
+      label: "Book shooting",
+      hint: "Book a video shooting on any upcoming training day or B2C session. Counts only where it is ticked (company admins always have it)",
+    },
+    {
       key: "growth.oversee",
       label: "Follow every training",
       hint: "See every deal and its content (read-only), get every workflow email Training Excellence gets, and change the date, time and location of any training. Never the trainer",
@@ -124,7 +129,8 @@ export function hasAccess(u: Actor, key: string) {
   // a company admin previewing a portal sees it as its admin would
   if (u.real_role === "admin") return true;
   // Add B2C data was a company-admin page: portal admins get it only where it is ticked
-  if (key === "te.b2c") return (u.permissions ?? []).includes(key);
+  // so is Book shooting: only the people it was given to
+  if (key === "te.b2c" || key === "growth.shooting") return (u.permissions ?? []).includes(key);
   return (u.team_admin_of ?? []).includes(team) || (u.permissions ?? []).includes(key);
 }
 
@@ -137,6 +143,10 @@ export const tickedCertificates = (u: Pick<Actor, "permissions"> & { role?: stri
 // works in whichever view its holder is using (it is only a read of the transcript PDFs).
 export const seesTranscripts = (u: Actor & { views?: string[] }) =>
   hasAccess(u, "te.dashboard") || hasAccess(u, "content.transcripts") || (!!u.views?.includes("content") && (u.permissions ?? []).includes("content.transcripts"));
+
+// The Feedback dashboard (/feedback): company admins and every Growth login, read-only for Growth (the email copy
+// switch stays with admins).
+export const seesFeedbackDashboard = (u: Pick<Actor, "role">) => u.role === "admin" || u.role === "growth";
 
 export const hasAnyAccess = (u: Actor, ...keys: string[]) => keys.some((k) => hasAccess(u, k));
 

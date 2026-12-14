@@ -174,12 +174,15 @@ describe("emails and access", () => {
     h.me = { id: "g1", role: "growth" };
     await expect(setFeedbackEmails(true)).rejects.toThrow("NEXT_REDIRECT");
   });
-  it("downloads are for admins only", async () => {
+  it("downloads are for admins and Growth only", async () => {
     const ctx = { params: Promise.resolve({ kind: "b2b", id: B2B }) };
     const req = { nextUrl: new URL("http://x/feedback/download") } as never;
     expect((await perSession.GET(req, ctx)).status).toBe(200);
     expect((await everything.GET(req)).status).toBe(200);
-    for (const role of ["growth", "approver", "trainer", "content"]) {
+    h.me = { id: "g", role: "growth" };
+    expect((await perSession.GET(req, ctx)).status).toBe(200);
+    expect((await everything.GET(req)).status).toBe(200);
+    for (const role of ["approver", "trainer", "content"]) {
       h.me = { id: "u", role };
       expect((await perSession.GET(req, ctx)).status).toBe(404);
       expect((await everything.GET(req)).status).toBe(404);

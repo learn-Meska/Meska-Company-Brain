@@ -4,7 +4,9 @@ import { NpsBars, NpsSplit, ScoreColumns } from "@/components/feedback-charts";
 import { FeedbackEmailSwitch } from "@/components/feedback-email-switch";
 import { FeedbackResults } from "@/components/feedback-results";
 import { PageHeader } from "@/components/page-header";
-import { requireRole } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { seesFeedbackDashboard } from "@/lib/team-access";
 import { summarize, type Response } from "@/lib/feedback";
 import { applyFilter, comments, filterQuery, groupBy, programKey, readFilter, scoreCounts, sessionNps, trainerKey } from "@/lib/feedback-report";
 import { loadFeedbackSessions, reportUserIds } from "@/lib/feedback-sessions";
@@ -15,15 +17,17 @@ const COMMENTS = 12;
 const day = (d: string) => fmtDate(d, { day: "numeric", month: "short", year: "numeric" });
 const month = (d: string) => fmtDate(`${d.slice(0, 7)}-01`, { month: "long", year: "numeric" });
 
-// Admins: all participant feedback (B2B and B2C) on one dashboard, per session, with Excel downloads.
+// Admins and Growth: all participant feedback (B2B and B2C) on one dashboard, per session, with Excel downloads.
 export default async function FeedbackDashboardPage({ searchParams }: PageProps<"/feedback">) {
-  const me = await requireRole("admin");
+  const me = await requireUser();
+  if (!seesFeedbackDashboard(me)) redirect("/");
+  const kicker = me.role === "admin" ? "Admin" : "Growth";
   const f = readFilter(await searchParams);
   const [all, emailed] = await Promise.all([loadFeedbackSessions(), reportUserIds()]);
   if (!all)
     return (
       <div className="space-y-5">
-        <PageHeader kicker="Admin" title="Feedback" />
+        <PageHeader kicker={kicker} title="Feedback" />
         <p className="rounded-xl bg-bad-bg px-4 py-3 text-sm text-bad">The feedback couldn&apos;t load. Please refresh and try again.</p>
       </div>
     );
@@ -48,12 +52,12 @@ export default async function FeedbackDashboardPage({ searchParams }: PageProps<
   return (
     <div className="space-y-5">
       <PageHeader
-        kicker="Admin"
+        kicker={kicker}
         title="Feedback"
         lead="Everything participants sent through the QR codes, B2B and B2C."
         actions={rows.length > 0 && <a href={`/feedback/download${filterQuery(f)}`} className="btn">{filtered ? "Download these sessions" : "Download all (Excel)"}</a>}
       />
-      <FeedbackEmailSwitch initial={emailed.includes(me.id)} email={me.email} />
+      {me.role === "admin" && <FeedbackEmailSwitch initial={emailed.includes(me.id)} email={me.email} />}
 
       <form className="flex flex-wrap items-end gap-2" action="/feedback">
         <AutoSelect name="type" defaultValue={f.type} className="input w-36 py-1.5" aria-label="Type">

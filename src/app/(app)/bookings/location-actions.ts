@@ -1,5 +1,7 @@
 "use server";
 
+import { after } from "next/server";
+import { sendShootingAlerts } from "@/lib/shooting-alerts";
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import { esc } from "@/lib/email";
@@ -13,6 +15,7 @@ import { db } from "@/lib/supabase";
 // The location and Zoom link of a training day, or of every upcoming day of the training ("all").
 // The trainer, co-facilitator and shadowers of the changed days are told by email.
 export async function setTrainingLocation(fd: FormData): Promise<{ error: string } | { ok: string }> {
+  after(sendShootingAlerts); // a day with a shooting booked warns the shooting crew at once
   const me = await requireRole("admin", "approver", "operations");
   if (!editsLocation(me)) return { error: "You can't change the location." };
   const id = String(fd.get("id") ?? "");

@@ -82,6 +82,8 @@ export function friendlyError(msg: string | undefined) {
 }
 
 export const AUDIT_LABEL: Record<string, string> = {
+  shooting_booked: "Video shooting booked",
+  shooting_cancelled: "Video shooting cancelled",
   b2c_imported: "B2C sessions uploaded",
   transcript_uploaded: "Session transcript added",
   weekly_schedule_sent: "Weekly schedule sent to trainers",

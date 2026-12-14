@@ -1,5 +1,7 @@
 "use server";
 
+import { after } from "next/server";
+import { sendShootingAlerts } from "@/lib/shooting-alerts";
 import { revalidatePath } from "next/cache";
 import { requireAccess, requireRole, requireUser } from "@/lib/auth";
 import { editsLocation, readWhere, sameWhere, whereEditable } from "@/lib/location-edit";
@@ -239,6 +241,7 @@ export async function deleteB2CFile(fd: FormData): Promise<{ error: string } | {
 // The location and Zoom link of a session, or of every upcoming session of its cohort ("all").
 // Its trainer, co-facilitator and shadowers are told by email.
 export async function setB2CLocation(fd: FormData): Promise<{ error: string } | { ok: string }> {
+  after(sendShootingAlerts); // a day with a shooting booked warns the shooting crew at once
   const me = await requireRole("admin", "approver", "operations");
   if (!editsLocation(me)) return { error: "You can't change the location." };
   const id = String(fd.get("id") ?? "");

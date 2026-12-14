@@ -1,5 +1,7 @@
 "use server";
 
+import { after } from "next/server";
+import { sendShootingAlerts } from "@/lib/shooting-alerts";
 import { revalidatePath } from "next/cache";
 import { requireAccess, requireRole } from "@/lib/auth";
 import { db } from "@/lib/supabase";
@@ -141,6 +143,7 @@ export async function importB2CFile(fd: FormData): Promise<B2CCheckResult> {
 
 // Removes every uploaded session of one cohort, e.g. after uploading the wrong file.
 export async function removeB2CCohort(fd: FormData): Promise<{ error?: string; ok?: string }> {
+  after(sendShootingAlerts); // a day with a shooting booked warns the shooting crew at once
   const me = await requireRole("admin");
   const program = String(fd.get("program") ?? "").trim();
   const cohort = String(fd.get("cohort") ?? "").trim();

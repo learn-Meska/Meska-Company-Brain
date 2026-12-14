@@ -44,6 +44,9 @@ vi.mock("@/lib/auth", async () => {
 });
 vi.mock("@/lib/search", () => ({ searchTrainers: async (q: { anyAvailability?: boolean }) => ({ matches: q.anyAvailability && h.open ? h.open : h.free, slots: [], unavailableCount: 0, freeIds: h.free.map((t) => t.id) }) }));
 vi.mock("@/lib/scoring", () => ({ getSetting: async (_k: string, fallback: unknown) => fallback }));
+// shooting alerts are sent after the response; nothing to send in these flows
+vi.mock("@/lib/shooting-alerts", () => ({ sendShootingAlerts: async () => 0 }));
+vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/notify", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/notify")>();
