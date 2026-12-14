@@ -336,3 +336,12 @@ describe("Operations Coordinator (a role of its own)", () => {
     expect(dropCategory({ roles: ["growth", "operations"] }, "operations").roles).toEqual(["growth"]);
   });
 });
+
+describe("Feedback dashboard (seesFeedbackDashboard)", () => {
+  it("is for company admins and every Growth login, not Training Excellence, Content or trainers", async () => {
+    const { seesFeedbackDashboard } = await import("../src/lib/team-access");
+    expect(seesFeedbackDashboard({ role: "admin" })).toBe(true);
+    expect(seesFeedbackDashboard({ role: "growth" })).toBe(true);
+    for (const role of ["approver", "content", "operations", "trainer"]) expect(seesFeedbackDashboard({ role })).toBe(false);
+  });
+});

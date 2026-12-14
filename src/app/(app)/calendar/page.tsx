@@ -36,12 +36,16 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const showFree = !!picked && can(me, "te.find");
   const from = [grid.from, todayISO()].sort()[1];
   const to = grid.to;
-  const [{ data }, { data: trainers }, { data: avail }, { data: locks }] = await Promise.all([
+  const [{ data }, { data: trainers }, { data: avail }, { data: locks }, { data: shotDays }, { data: shotSessions }] = await Promise.all([
     q,
     db().from("trainers").select("id, full_name").order("full_name"),
     showFree ? db().from("availability").select("date, slot").eq("trainer_id", picked).gte("date", from).lte("date", to) : Promise.resolve({ data: [] }),
     showFree ? db().from("booking_locks").select("date, slot").eq("trainer_id", picked).gte("date", from).lte("date", to) : Promise.resolve({ data: [] }),
+    // days with a video shooting booked get a badge
+    db().from("bookings").select("id").not("shooting_booked_at", "is", null).gte("date", grid.from).lte("date", grid.to),
+    db().from("b2c_sessions").select("id").not("shooting_booked_at", "is", null).gte("date", grid.from).lte("date", grid.to),
   ]);
+  const shooting = new Set([...((shotDays ?? []) as { id: string }[]), ...((shotSessions ?? []) as { id: string }[])].map((r) => r.id));
   // Each training's deal segment (B2B for every deal Growth sends; B2C comes later), for the label and filter.
   const rows = (data ?? []) as BookingRow[];
   const dealIds = [...new Set(rows.map((b) => b.deal_id).filter((id): id is string => !!id))];
@@ -81,6 +85,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       people={new Map(trainerOptions.map((t) => [t.id, t.full_name]))}
       sessionHref={(x) => b2cHref(me, x)}
       sessions={sessions}
+      shooting={shooting}
       siteUrl={siteUrl()}
       b2cQr={can(me, "te.dashboard")}
       notice={seg && !shown.length && !sessions.length ? `No ${SEGMENT_LABEL[seg]} trainings in ${grid.first.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}.` : undefined}

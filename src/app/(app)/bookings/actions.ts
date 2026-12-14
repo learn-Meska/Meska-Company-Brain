@@ -1,5 +1,6 @@
 "use server";
 
+import { sendShootingAlerts } from "@/lib/shooting-alerts";
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -632,6 +633,7 @@ export async function editTrainerOptions(bookingId: string, input: { date: strin
 }
 
 export async function editBooking(fd: FormData) {
+  after(sendShootingAlerts); // a day with a shooting booked warns the shooting crew at once
   const me = await requireRole("admin", "approver", "growth");
   const id = String(fd.get("id"));
   const [b] = await loadBookings([id]);
@@ -877,6 +879,7 @@ export async function updateContact(fd: FormData) {
 /* ---------- Cancel ---------- */
 
 export async function cancelBooking(fd: FormData) {
+  after(sendShootingAlerts); // a day with a shooting booked warns the shooting crew at once
   const me = await requireRole("admin", "approver", "growth");
   const id = String(fd.get("id"));
   const reason = String(fd.get("reason") ?? "").replace(/\r\n/g, "\n").trim();
@@ -1128,6 +1131,7 @@ export async function reassignTraining(fd: FormData) {
 
 // Cancels what is left of a training. Delivered days, and past days the trainer had confirmed, stay on record.
 export async function cancelTraining(fd: FormData) {
+  after(sendShootingAlerts); // a day with a shooting booked warns the shooting crew at once
   const me = await requireAccess("te.cancel");
   const [b] = await loadBookings([String(fd.get("id"))]);
   if (!b) return { error: "Training not found." };
@@ -1393,6 +1397,7 @@ export async function reopenTraining(fd: FormData) {
 // materials, briefs, feedback, locks, notifications, stored files). Compensation lines and the activity log keep
 // their rows, unlinked. Nobody is emailed. The admin types DELETE to confirm.
 export async function deleteTraining(fd: FormData) {
+  after(sendShootingAlerts); // a day with a shooting booked warns the shooting crew at once
   const me = await requireRole("admin");
   if (me.real_role !== "admin") return { error: "Only company admins can delete trainings." };
   if (String(fd.get("confirm") ?? "").trim().toUpperCase() !== "DELETE") return { error: "Type DELETE to confirm." };

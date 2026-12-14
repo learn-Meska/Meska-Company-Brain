@@ -45,7 +45,9 @@
     "shadower_id",
     "shadower_ids",
     "cofacilitator_id",
-    "meeting_link"
+    "meeting_link",
+    "shooting_booked_at",
+    "shooting_booked_by"
   ],
   "training_change_requests": [
     "id",
@@ -102,7 +104,9 @@
     "trainer_comment",
     "cofacilitator_id",
     "shadower_ids",
-    "meeting_link"
+    "meeting_link",
+    "shooting_booked_at",
+    "shooting_booked_by"
   ],
   "b2c_feedback_responses": [
     "id",
@@ -223,5 +227,15 @@
     "size_bytes",
     "uploaded_by",
     "created_at"
+  ],
+  "shooting_alerts": [
+    "id",
+    "kind",
+    "session_id",
+    "change",
+    "before",
+    "after",
+    "created_at",
+    "sent_at"
   ]
 }
