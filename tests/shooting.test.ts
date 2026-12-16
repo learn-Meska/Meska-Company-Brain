@@ -15,9 +15,12 @@ const day: ShootingSnapshot = {
 };
 
 describe("who books shootings", () => {
-  it("company admins in any view, and only the Growth logins it was ticked for", () => {
+  it("company admins in the Admin view (and previewing Growth), and only the Growth logins it was ticked for", () => {
     expect(booksShooting({ id: "a", role: "admin", real_role: "admin" })).toBe(true);
-    expect(booksShooting({ id: "a", role: "approver", real_role: "admin" })).toBe(true);
+    expect(booksShooting({ id: "a", role: "approver", real_role: "admin" })).toBe(false);
+    expect(booksShooting({ id: "a", role: "operations", real_role: "admin" })).toBe(false);
+    expect(booksShooting({ id: "a", role: "growth", real_role: "admin" })).toBe(true);
+    expect(booksShooting({ id: "o", role: "operations", real_role: "operations", permissions: ["growth.shooting"] })).toBe(false);
     expect(booksShooting({ id: "z", role: "growth", real_role: "growth", permissions: ["growth.shooting"] })).toBe(true);
     // a Growth portal admin doesn't get it without the tick
     expect(booksShooting({ id: "y", role: "growth", real_role: "growth", team_admin_of: ["growth"], permissions: [] })).toBe(false);
