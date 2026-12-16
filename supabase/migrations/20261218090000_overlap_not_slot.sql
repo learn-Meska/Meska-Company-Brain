@@ -3,8 +3,13 @@
 -- booking_locks keeps one row per booking, person and slot (for the calendars and marked availability), but no
 -- longer refuses a second booking in the same slot; bookings_sync_locks() checks the hours instead.
 
+-- The primary key must never hold both booking_id and trainer_id: PostgREST would then read booking_locks as a
+-- join table between bookings and trainers, and every bookings → trainers(...) embed would fail as ambiguous.
+-- So: a surrogate id, and a unique index for one row per booking, person and slot.
 alter table public.booking_locks drop constraint booking_locks_pkey;
-alter table public.booking_locks add constraint booking_locks_pkey primary key (booking_id, trainer_id, slot);
+alter table public.booking_locks add column if not exists id bigint generated always as identity;
+alter table public.booking_locks add constraint booking_locks_pkey primary key (id);
+create unique index if not exists booking_locks_one_per_booking on public.booking_locks (booking_id, trainer_id, slot);
 create index if not exists booking_locks_trainer_date on public.booking_locks (trainer_id, date);
 
 create or replace function public.bookings_sync_locks()
@@ -43,3 +48,5 @@ begin
   end if;
   return new;
 end $function$;
+
+notify pgrst, 'reload schema';
