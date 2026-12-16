@@ -6,8 +6,9 @@ import { fmtDate, fmtTime } from "./format";
 
 type Actor = { id: string; role: string; real_role: string; team_admin_of?: string[] | null; team_leader_of?: string[] | null; permissions?: string[] | null };
 
-// Company admins (in any view) and the logins "Book shooting" was ticked for.
-export const booksShooting = (u: Actor) => u.real_role === "admin" || hasAccess(u, "growth.shooting");
+// Company admins in the Admin view and the logins "Book shooting" was ticked for. Previewing another view
+// shows only what that view can do: an admin previewing Growth can book, Operations Coordinator, Training Excellence, Content or Trainer can't.
+export const booksShooting = (u: Actor) => u.role === "admin" || hasAccess(u, "growth.shooting");
 
 export type ShootingKind = "b2b" | "b2c";
 export const isShootingKind = (v: unknown): v is ShootingKind => v === "b2b" || v === "b2c";
