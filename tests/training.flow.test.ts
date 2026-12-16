@@ -595,14 +595,14 @@ describe("Training Excellence adds the session audio", () => {
     expect(h.fake.tables.booking_materials).toContainEqual(expect.objectContaining({ booking_id: DAY, kind: "brief", uploaded_by: "te-1", file_path: expect.stringMatching(new RegExp(`^${DAY}/audio-`)) }));
     expect(h.audits).toEqual(["audio_uploaded"]);
   });
-  it("only audio files, only confirmed days that have come", async () => {
+  it("only audio files, on any live day, past or upcoming, never a cancelled one", async () => {
     h.fake.tables.bookings = [day(DAY, 1, { date: PAST })];
     expect(await add("notes.pdf")).toEqual({ error: expect.stringMatching(/MP3/) });
     expect(await recordTeamAudioFile(DAY, `${NEXT_DAY}/audio-1-session.mp3`, "session.mp3", 1)).toEqual({ error: "Invalid upload." });
     h.fake.tables.bookings = [day(DAY, 1)];
-    expect(await add()).toEqual({ error: expect.stringMatching(/once the training day/) });
+    expect(await add()).not.toHaveProperty("error");
     h.fake.tables.bookings = [day(DAY, 1, { date: PAST, status: "cancelled" })];
-    expect(await add()).toEqual({ error: expect.stringMatching(/confirmed/) });
+    expect(await add()).toEqual({ error: expect.stringMatching(/cancelled/) });
   });
   it("is a Training Excellence access: other portals can't", async () => {
     h.fake.tables.bookings = [day(DAY, 1, { date: PAST })];

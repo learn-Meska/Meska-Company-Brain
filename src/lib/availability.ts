@@ -1,7 +1,7 @@
 import "server-only";
 import { searchTrainers } from "./search";
 import { db } from "./supabase";
-import { slotsFor } from "./format";
+import { hoursOverlap, slotsFor } from "./format";
 import { canCofacilitate, canShadow } from "./phase";
 import { getTrainerProfiles } from "./scoring";
 import { availabilityAnswer, trainerDayStatus, type CheckDay, type TrainerDayStatus } from "./availability-check";
@@ -29,7 +29,7 @@ export async function trainerStatusesFor(days: { id: string; date: string; start
   const [profiles, { data: avail }, { data: locks }] = await Promise.all([
     getTrainerProfiles(),
     dates.length ? db().from("availability").select("trainer_id, date, slot").in("date", dates) : Promise.resolve({ data: [] }),
-    dates.length ? db().from("booking_locks").select("trainer_id, date, slot, booking_id").in("date", dates) : Promise.resolve({ data: [] }),
+    dates.length ? db().from("booking_locks").select("trainer_id, date, slot, booking_id, bookings(start_time, end_time)").in("date", dates) : Promise.resolve({ data: [] }),
   ]);
   const key = (t: string, d: string) => `${t}|${d}`;
   const free = new Map<string, Set<string>>();
@@ -46,8 +46,9 @@ export async function trainerStatusesFor(days: { id: string; date: string; start
     days: days.map((d) => {
       const slots = slotsFor(d.start, d.end);
       const booked = new Map<string, Set<string>>();
-      for (const l of (locks ?? []) as { trainer_id: string; date: string; slot: string; booking_id: string }[]) {
-        if (l.date !== d.date || l.booking_id === d.id) continue;
+      for (const l of (locks ?? []) as unknown as { trainer_id: string; date: string; slot: string; booking_id: string; bookings: { start_time: string; end_time: string } | null }[]) {
+        // only bookings whose hours overlap this day's time keep a trainer busy
+        if (l.date !== d.date || l.booking_id === d.id || !hoursOverlap(d.start, d.end, l.bookings)) continue;
         if (!booked.has(l.trainer_id)) booked.set(l.trainer_id, new Set());
         booked.get(l.trainer_id)!.add(l.slot);
       }

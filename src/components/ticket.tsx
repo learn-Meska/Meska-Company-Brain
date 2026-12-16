@@ -18,7 +18,7 @@ import { siteUrl } from "@/lib/email";
 import type { BookingRow } from "@/lib/notify";
 import { supportLines, supportNames } from "@/lib/support";
 import { getDealInfo } from "@/lib/deal-info";
-import { isAudioPath } from "@/lib/files";
+import { isAudioPath, teamAddsAudio } from "@/lib/files";
 
 type Material = { id: string; file_name: string; file_path: string; size_bytes: number | null; created_at: string; kind: string };
 
@@ -83,7 +83,7 @@ export async function Ticket({ b, canUpload, canUploadAudio = false, trainerView
   const feedbackUrl = `${siteUrl()}/f/${b.feedback_token}`;
   const closeLabel = win.closes.toLocaleString("en-GB", { timeZone: "Africa/Cairo", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const active = ["awaiting_trainer", "confirmed"].includes(b.status);
-  const teamAudio = !trainerView && canUploadAudio && b.status === "confirmed" && b.date <= cairoToday;
+  const teamAudio = !trainerView && canUploadAudio && teamAddsAudio(b);
   const days = deal?.days.length ? deal.days : [{ id: b.id, day_number: b.day_number, date: b.date, start_time: b.start_time, end_time: b.end_time, location: b.location, trainer_id: b.trainer_id }];
   const isLink = !!b.location && /^https?:\/\//.test(b.location);
 
@@ -272,7 +272,7 @@ export async function Ticket({ b, canUpload, canUploadAudio = false, trainerView
           )}
 
           {/* Delivery report */}
-          {(trainerView ? delivery !== "none" : b.status === "confirmed") && (
+          {(trainerView ? delivery !== "none" : b.status === "confirmed" || teamAudio) && (
             <Panel
               icon={<CheckIcon size={16} />}
               title="Delivery report"

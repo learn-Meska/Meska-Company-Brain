@@ -15,7 +15,7 @@ import { supportError, supportIsPast, supportLines, supportNames, supportOf, tel
 import { assignableTrainers, trainerStatusesFor } from "@/lib/availability";
 import { searchTrainers } from "@/lib/search";
 import { getSetting } from "@/lib/scoring";
-import { checkAudioFile, checkFile, isAudioPath, safeName } from "@/lib/files";
+import { checkAudioFile, checkFile, isAudioPath, safeName, teamAddsAudio } from "@/lib/files";
 import { audit, BOOKING_SELECT, bookingRows, notify, stepFor, trainerRecipient, userById, usersWithRoles, type BookingRow } from "@/lib/notify";
 import { trainingTeam } from "@/lib/team";
 import { canReopen, isReopened, deliveryOpen, ENGAGEMENT_LABEL, readDeliveryReport, readReopenReason, type DeliveryInput } from "@/lib/delivery";
@@ -1222,14 +1222,13 @@ async function saveAudio(by: string, b: BookingRow, path: string, fileName: stri
   return { ok: `Added ${fileName}.` };
 }
 
-// Training Excellence (te.audio) adds the session audio to any confirmed day once it has started, whoever the
-// trainer is and even after it was delivered.
+// The team with the audio access (Training Excellence, the Operations Coordinator) adds the session audio to any
+// live day, past or upcoming, whoever the trainer is and even after it was delivered (teamAddsAudio).
 async function teamAudioDay(bookingId: string) {
   const me = await requireAccess("te.audio");
   const [b] = await loadBookings([bookingId]);
   if (!b) return { me, error: "Training not found." } as const;
-  if (b.status !== "confirmed") return { me, error: "Audio can only be added to a confirmed training day." } as const;
-  if (b.date > todayISO()) return { me, error: "Audio can be added once the training day has come." } as const;
+  if (!teamAddsAudio(b)) return { me, error: "Audio can't be added to a cancelled or declined training day." } as const;
   return { me, b } as const;
 }
 

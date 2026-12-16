@@ -10,7 +10,7 @@ import { trainerStatusesFor } from "@/lib/availability";
 import { supportIsPast, supportNames, supportOf } from "@/lib/support";
 import { AssignPanel } from "@/components/assign-panel";
 import { db } from "@/lib/supabase";
-import { ACTIVE_STATUSES, fmtDate, fmtDateTime, todayISO } from "@/lib/format";
+import { ACTIVE_STATUSES, fmtDate, fmtDateTime, hoursOverlap, todayISO } from "@/lib/format";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 import { getSetting } from "@/lib/scoring";
 import { cancelBooking, updateContact } from "../actions";
@@ -69,9 +69,9 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
   // Where someone already is at this time, so they can still be added with a note.
   const busy = new Map<string, string>();
   if (canPickSupport) {
-    const { data: locks } = await db().from("booking_locks").select("trainer_id, booking_id, bookings(program_name, day_number)").eq("date", b.date).in("slot", b.slots).neq("booking_id", b.id);
-    for (const l of (locks ?? []) as unknown as { trainer_id: string; bookings: { program_name: string; day_number: number } | null }[])
-      if (l.bookings) busy.set(l.trainer_id, `${l.bookings.program_name} — Day ${l.bookings.day_number}`);
+    const { data: locks } = await db().from("booking_locks").select("trainer_id, booking_id, bookings(program_name, day_number, start_time, end_time)").eq("date", b.date).in("slot", b.slots).neq("booking_id", b.id);
+    for (const l of (locks ?? []) as unknown as { trainer_id: string; bookings: { program_name: string; day_number: number; start_time: string; end_time: string } | null }[])
+      if (l.bookings && hoursOverlap(b.start_time, b.end_time, l.bookings)) busy.set(l.trainer_id, `${l.bookings.program_name} — Day ${l.bookings.day_number}`);
   }
   const supportRole = (role: SupportRole) => {
     const ids = supportOf(b, role);

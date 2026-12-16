@@ -11,7 +11,7 @@ import { trainerStatusesFor } from "@/lib/availability";
 import { b2cHelpers, b2cSupportOf } from "@/lib/b2c-assign";
 import { seesB2CTicket } from "@/lib/b2c-ticket";
 import { b2cUploadProblem, deletesB2CFiles } from "@/lib/b2c-files";
-import { fmtDateTime, isUuid, todayISO } from "@/lib/format";
+import { fmtDateTime, hoursOverlap, isUuid, todayISO } from "@/lib/format";
 import { SUPPORT, SUPPORT_ROLES, type SupportRole } from "@/lib/phase";
 import { supportNames } from "@/lib/support";
 import { db } from "@/lib/supabase";
@@ -65,9 +65,9 @@ export default async function B2CSessionPage({ params }: PageProps<"/b2c/[id]">)
     const day = statuses.days[0];
     const busy = new Map<string, string>();
     if (day.slots.length) {
-      const { data: locks } = await db().from("booking_locks").select("trainer_id, bookings(program_name, day_number)").eq("date", s.date).in("slot", day.slots);
-      for (const l of (locks ?? []) as unknown as { trainer_id: string; bookings: { program_name: string; day_number: number } | null }[])
-        if (l.bookings) busy.set(l.trainer_id, `${l.bookings.program_name} — Day ${l.bookings.day_number}`);
+      const { data: locks } = await db().from("booking_locks").select("trainer_id, bookings(program_name, day_number, start_time, end_time)").eq("date", s.date).in("slot", day.slots);
+      for (const l of (locks ?? []) as unknown as { trainer_id: string; bookings: { program_name: string; day_number: number; start_time: string; end_time: string } | null }[])
+        if (l.bookings && hoursOverlap(s.start_time, s.end_time, l.bookings)) busy.set(l.trainer_id, `${l.bookings.program_name} — Day ${l.bookings.day_number}`);
     }
     const note = (tid: string) => (busy.has(tid) ? `also on ${busy.get(tid)} at this time` : day.status[tid] === "free" ? "available" : "availability not added");
     const option = (t: { id: string; full_name: string }): SupportOption => ({ id: t.id, full_name: t.full_name, note: note(t.id) });
