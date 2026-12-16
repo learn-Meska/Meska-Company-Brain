@@ -87,6 +87,7 @@ export const AUDIT_LABEL: Record<string, string> = {
   b2c_imported: "B2C sessions uploaded",
   transcript_uploaded: "Session transcript added",
   weekly_schedule_sent: "Weekly schedule sent to trainers",
+  ops_reminders_sent: "Daily reminders sent (no trainer, no audio)",
   b2c_trainer_assigned: "B2C trainer assigned",
   b2c_trainer_changed: "B2C trainer changed",
   b2c_trainer_removed: "B2C trainer removed",
