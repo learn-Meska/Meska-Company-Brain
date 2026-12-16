@@ -201,7 +201,7 @@ describe("New deal: refusals leave nothing behind", () => {
     h.me = { id: USER, role: "approver", full_name: "Manager" };
     h.fake.failNextInsert("bookings", "slot_already_booked");
     const r = await createRequest(await uploadedRequest({ days: [{ ...validRequest().days[0], trainer_id: TRAINER }] }));
-    expect(r.error).toBe("This trainer is already booked in that slot.");
+    expect(r.error).toBe("This trainer already has a training at an overlapping time that day.");
     expect(h.fake.tables.deals).toEqual([]);
     expect(h.fake.tables.deal_participants).toEqual([]);
     expect(h.notified).toEqual([]);

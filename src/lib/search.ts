@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./supabase";
-import { slotsFor } from "./format";
+import { hoursOverlap, slotsFor } from "./format";
 import { getTrainerProfiles, type TrainerProfile } from "./scoring";
 
 export type SearchInput = {
@@ -24,21 +24,25 @@ export async function searchTrainers(q: SearchInput): Promise<SearchResult> {
   const slots = slotsFor(q.start, q.end);
   if (!slots.length || q.end <= q.start) return { matches: [], slots, unavailableCount: 0 };
 
-  const [{ data: avail }, { data: locks }] = await Promise.all([
+  const [{ data: avail }, { data: lockRows }] = await Promise.all([
     db().from("availability").select("trainer_id, slot").eq("date", q.date).in("slot", slots),
-    db().from("booking_locks").select("trainer_id, slot, booking_id").eq("date", q.date).in("slot", slots),
+    db().from("booking_locks").select("trainer_id, slot, booking_id, bookings(start_time, end_time)").eq("date", q.date).in("slot", slots),
   ]);
+  // only bookings whose hours overlap this time keep a trainer busy
+  type Lock = { trainer_id: string; slot: string; booking_id: string; bookings: { start_time: string; end_time: string } | null };
+  const locks = ((lockRows ?? []) as unknown as Lock[]).filter((l) => hoursOverlap(q.start, q.end, l.bookings));
   const free = new Map<string, Set<string>>();
   for (const a of (avail ?? []) as { trainer_id: string; slot: string }[]) {
     if (!free.has(a.trainer_id)) free.set(a.trainer_id, new Set());
     free.get(a.trainer_id)!.add(a.slot);
   }
-  for (const l of (locks ?? []) as { trainer_id: string; slot: string; booking_id: string }[]) {
+  for (const l of locks) {
+    // marked availability is per slot: an overlapping booking takes the whole slot it touches
     if (l.booking_id !== q.excludeBookingId) free.get(l.trainer_id)?.delete(l.slot);
   }
   const freeIds = [...free.entries()].filter(([, s]) => slots.every((x) => s.has(x))).map(([id]) => id);
   if (q.anyAvailability) {
-    const booked = new Set(((locks ?? []) as { trainer_id: string; booking_id: string }[]).filter((l) => l.booking_id !== q.excludeBookingId).map((l) => l.trainer_id));
+    const booked = new Set(locks.filter((l) => l.booking_id !== q.excludeBookingId).map((l) => l.trainer_id));
     const profiles = await getTrainerProfiles();
     // marked themselves available first, then by score (filterProfiles sorts by score and the sort is stable)
     const matches = filterProfiles(profiles.filter((t) => !booked.has(t.id)), q).sort((a, b) => Number(freeIds.includes(b.id)) - Number(freeIds.includes(a.id)));

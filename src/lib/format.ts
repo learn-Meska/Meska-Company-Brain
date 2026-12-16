@@ -15,6 +15,14 @@ export const STATUS_LABEL: Record<string, string> = {
 
 export const ACTIVE_STATUSES = ["needs_trainer", "pending_approval", "awaiting_trainer", "confirmed"];
 
+// A trainer is busy only where the hours overlap: 10:00–15:00 and 16:00–18:00 on one day are fine, 10:00–15:00 and
+// 14:00–17:00 are not. Must match the overlap check in bookings_sync_locks() in the database. A lock whose booking
+// times are unknown counts as overlapping.
+export function hoursOverlap(aStart: string, aEnd: string, b: { start_time: string; end_time: string } | null | undefined) {
+  if (!b) return true;
+  return aStart.slice(0, 5) < b.end_time.slice(0, 5) && b.start_time.slice(0, 5) < aEnd.slice(0, 5);
+}
+
 // Must match slots_for() in the database
 export function slotsFor(start: string, end: string): ("morning" | "evening")[] {
   const s = start.slice(0, 5);
@@ -66,7 +74,7 @@ export function initials(name: string) {
 // Turns database errors raised by triggers into messages people can act on
 export function friendlyError(msg: string | undefined) {
   if (!msg) return "Something went wrong.";
-  if (msg.includes("slot_already_booked")) return "This trainer is already booked in that slot.";
+  if (msg.includes("slot_already_booked")) return "This trainer already has a training at an overlapping time that day.";
   if (msg.includes("trainer_not_available")) return "The trainer hasn't marked themselves available for that slot.";
   if (msg.includes("cofacilitator_already_booked")) return "The co-facilitator is already booked in that slot. Change or remove the co-facilitator.";
   if (msg.includes("shadower_already_booked")) return "A shadower is already booked in that slot. Change or remove that shadower.";

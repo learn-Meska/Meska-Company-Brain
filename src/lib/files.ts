@@ -26,3 +26,7 @@ export function downloadName(fileName: string, path: string) {
   const stored = path.split("/").pop()!;
   return checkFile(fileName) ? stored : fileName.replace(/[\x00-\x1f\x7f/\\:*?"<>|]+/g, "_").trim() || stored;
 }
+
+// The team's session audio (te.audio) goes on any live training day, past or upcoming: not cancelled,
+// declined or rejected.
+export const teamAddsAudio = (b: { status: string }) => ["needs_trainer", "pending_approval", "awaiting_trainer", "confirmed"].includes(b.status);

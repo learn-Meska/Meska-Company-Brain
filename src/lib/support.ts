@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "./supabase";
 import { esc, siteUrl } from "./email";
-import { fmtDate, fmtTime, todayISO, trainerTitle } from "./format";
+import { fmtDate, fmtTime, hoursOverlap, todayISO, trainerTitle } from "./format";
 import { trainingIcs } from "./ics";
 import { bookingRows, notify, stepFor, userById, type BookingRow } from "./notify";
 import { helpers, SUPPORT, SUPPORT_ROLES, supportIds, type SupportCols, type SupportRole } from "./phase";
@@ -47,9 +47,9 @@ export async function supportError(_d: { id: string; date: string; slots: string
   return null;
 }
 
-export async function isBooked(trainerId: string, d: { id: string; date: string; slots: string[] }) {
-  const { data } = await db().from("booking_locks").select("slot, booking_id").eq("trainer_id", trainerId).eq("date", d.date);
-  return ((data ?? []) as { slot: string; booking_id: string }[]).some((l) => l.booking_id !== d.id && d.slots.includes(l.slot));
+export async function isBooked(trainerId: string, d: { id: string; date: string; start_time: string; end_time: string }) {
+  const { data } = await db().from("booking_locks").select("booking_id, bookings(start_time, end_time)").eq("trainer_id", trainerId).eq("date", d.date);
+  return ((data ?? []) as unknown as { booking_id: string; bookings: { start_time: string; end_time: string } | null }[]).some((l) => l.booking_id !== d.id && hoursOverlap(d.start_time, d.end_time, l.bookings));
 }
 
 // How many sessions a trainer has shadowed, and how many are coming up.
