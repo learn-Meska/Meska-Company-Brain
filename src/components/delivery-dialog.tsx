@@ -7,6 +7,7 @@ import { createAudioUpload, createBriefUpload, recordAudioFile, recordBriefFile,
 import { CheckIcon, LayersIcon } from "@/components/icons";
 import { ENGAGEMENT_LABEL, type DeliveryReport } from "@/lib/delivery";
 import { AUDIO_MAX_BYTES, checkAudioFile } from "@/lib/files";
+import { uploadResumable } from "@/lib/resumable-upload";
 
 const OFFLINE = { error: "That didn't go through. Check your connection and try again." };
 type Msg = { error?: string; ok?: string } | null;
@@ -60,6 +61,7 @@ export function DeliveryDialog({
   const [followUp, setFollowUp] = useState(report?.follow_up ?? "");
   const [notes, setNotes] = useState(brief);
   const [busy, setBusy] = useState<"" | "audio" | "doc">("");
+  const [pct, setPct] = useState(0);
   const [m, setM] = useState<Msg>(null);
   const [pending, start] = useTransition();
   const audios = files.filter((f) => f.audio);
@@ -80,8 +82,9 @@ export function DeliveryDialog({
         if ("error" in u && u.error) setM({ error: u.error });
         else {
           const { path, token } = u as { path: string; token: string };
-          const { error } = await sb().storage.from("materials").uploadToSignedUrl(path, token, file);
-          setM(error ? { error: `${file.name}: ${error.message}` } : await recordAudioFile(bookingId, path, file.name, file.size));
+          setPct(0);
+          const { error } = await uploadResumable("materials", path, token, file, setPct);
+          setM(error ? { error: `${file.name}: ${error}` } : await recordAudioFile(bookingId, path, file.name, file.size));
         }
       } catch {
         setM(OFFLINE);
@@ -206,7 +209,7 @@ export function DeliveryDialog({
                   <div key={f.id} className="truncate text-xs text-ds-text">♪ {f.file_name}</div>
                 ))}
                 <label className="mt-2 inline-flex cursor-pointer text-sm font-medium text-ds-primary hover:underline">
-                  {busy === "audio" ? "Uploading…" : audios.length ? "+ Add more audio" : "+ Add the training audio"}
+                  {busy === "audio" ? `Uploading… ${pct}%` : audios.length ? "+ Add more audio" : "+ Add the training audio"}
                   <input ref={audioInput} type="file" accept=".mp3,.m4a,.wav,audio/*" className="sr-only" disabled={!!busy} onChange={(e) => addAudio(e.target.files?.[0])} />
                 </label>
               </div>
