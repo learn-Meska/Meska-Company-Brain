@@ -1,10 +1,10 @@
 "use client";
 
-import { createBrowserClient } from "@supabase/ssr";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { b2cFileLink, createB2CUpload, deleteB2CFile, recordB2CFile } from "@/app/(app)/b2c/actions";
 import { AUDIO_MAX_BYTES, checkAudioFile, checkFile } from "@/lib/files";
+import { uploadResumable } from "@/lib/resumable-upload";
 
 const OFFLINE = { error: "That didn't go through. Check your connection and try again." };
 type Msg = { error?: string; ok?: string } | null;
@@ -16,11 +16,11 @@ export function B2CFileUploader({ sessionId, kind }: { sessionId: string; kind: 
   const input = useRef<HTMLInputElement>(null);
   const [m, setM] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
+  const [pct, setPct] = useState(0);
   async function upload(files: FileList | null) {
     if (!files?.length) return;
     setBusy(true);
     setM(null);
-    const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!);
     try {
       for (const file of Array.from(files)) {
         const bad =
@@ -36,9 +36,10 @@ export function B2CFileUploader({ sessionId, kind }: { sessionId: string; kind: 
           setM({ error: u.error });
           break;
         }
-        const { error } = await sb.storage.from("materials").uploadToSignedUrl(u.path, u.token, file);
+        setPct(0);
+        const { error } = await uploadResumable("materials", u.path, u.token, file, setPct);
         if (error) {
-          setM({ error: `${file.name}: ${error.message}` });
+          setM({ error: `${file.name}: ${error}` });
           break;
         }
         const r = await recordB2CFile(sessionId, kind, u.path, file.name, file.size);
@@ -55,7 +56,7 @@ export function B2CFileUploader({ sessionId, kind }: { sessionId: string; kind: 
   return (
     <div>
       <label className="btn-ghost btn-sm cursor-pointer">
-        {busy ? "Uploading…" : kind === "audio" ? "+ Upload audio" : "+ Upload content"}
+        {busy ? `Uploading… ${pct}%` : kind === "audio" ? "+ Upload audio" : "+ Upload content"}
         <input
           ref={input}
           type="file"

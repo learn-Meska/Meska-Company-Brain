@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { createMaterialUpload, createTeamAudioUpload, materialLink, proposalLink, recordMaterial, recordTeamAudioFile, respondBooking } from "@/app/(app)/bookings/actions";
 import { AUDIO_MAX_BYTES, checkAudioFile } from "@/lib/files";
+import { uploadResumable } from "@/lib/resumable-upload";
 import { contentLink } from "@/app/(app)/content/actions";
 import { DownloadIcon, EyeIcon } from "@/components/icons";
 
@@ -110,11 +111,11 @@ export function TeamAudioUploader({ bookingId }: { bookingId: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [m, setM] = useState<{ error?: string; ok?: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pct, setPct] = useState(0);
   async function upload(files: FileList | null) {
     if (!files?.length) return;
     setBusy(true);
     setM(null);
-    const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!);
     try {
       for (const file of Array.from(files)) {
         const bad = checkAudioFile(file.name) ?? (file.size > AUDIO_MAX_BYTES ? `${file.name}: the audio must be under 500 MB. Compress it or split it into parts.` : null);
@@ -128,9 +129,10 @@ export function TeamAudioUploader({ bookingId }: { bookingId: string }) {
           break;
         }
         const { path, token } = u as { path: string; token: string };
-        const { error } = await sb.storage.from("materials").uploadToSignedUrl(path, token, file);
+        setPct(0);
+        const { error } = await uploadResumable("materials", path, token, file, setPct);
         if (error) {
-          setM({ error: `${file.name}: ${error.message}` });
+          setM({ error: `${file.name}: ${error}` });
           break;
         }
         const r = await recordTeamAudioFile(bookingId, path, file.name, file.size);
@@ -147,7 +149,7 @@ export function TeamAudioUploader({ bookingId }: { bookingId: string }) {
   return (
     <div>
       <label className="btn-ghost btn-sm cursor-pointer">
-        {busy ? "Uploading…" : "+ Upload audio"}
+        {busy ? `Uploading… ${pct}%` : "+ Upload audio"}
         <input ref={input} type="file" accept=".mp3,.m4a,.wav,audio/*" multiple className="hidden" disabled={busy} onChange={(e) => upload(e.target.files)} />
       </label>
       <Msg m={m} />
