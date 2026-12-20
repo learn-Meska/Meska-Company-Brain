@@ -151,7 +151,8 @@ export function createFakeDb(seed: { trainers?: Row[]; lookups?: Row[] } = {}) {
         } else for (const r of hit) Object.assign(r, this.payload);
         return { data: this.returning ? hit.map((r) => ({ id: r.id })) : null, error: null };
       }
-      let found = rows(t).filter((r) => this.match(r));
+      // copies, as a real query returns: a later update must not change what was read
+      let found = rows(t).filter((r) => this.match(r)).map((r) => ({ ...r }));
       if (t === "bookings") found = found.map((b) => withJoins(b));
       if (this.one) return { data: found[0] ?? null, error: null };
       return { data: found, error: null, count: found.length };

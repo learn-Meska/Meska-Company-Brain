@@ -37,7 +37,7 @@ export type B2CTicketRow = {
 };
 export const B2C_TICKET_SELECT = "id, program, cohort, format, day_number, session, date, start_time, end_time, location, trainer_name, trainer_id, status, delivered, feedback_token, trainer_comment, cofacilitator_id, shadower_ids, meeting_link";
 
-type FileRow = { id: string; kind: "content" | "audio"; file_name: string; size_bytes: number | null; created_at: string };
+type FileRow = { id: string; kind: "content" | "audio" | "transcript"; file_name: string; size_bytes: number | null; created_at: string };
 const mb = (n: number | null) => (n ? `${Math.max(0.1, n / 1048576).toFixed(1)} MB` : "");
 // What this viewer may do with the session's files (decided by the page, rules in src/lib/b2c-files.ts).
 export type B2CFileRights = { content: boolean; audio: boolean; remove: boolean };
@@ -62,7 +62,8 @@ function Panel({ icon, title, meta, action, children }: { icon: ReactNode; title
 export async function B2CTicket({ s, trainerView = false, rights = { content: false, audio: false, remove: false } }: { s: B2CTicketRow; trainerView?: boolean; rights?: B2CFileRights }) {
   const { data: fileRows } = await db().from("b2c_materials").select("id, kind, file_name, size_bytes, created_at").eq("b2c_session_id", s.id).order("created_at");
   const files = (fileRows ?? []) as FileRow[];
-  const fileList = (kind: "content" | "audio", empty: string) => {
+  const transcribed = files.some((f) => f.kind === "transcript");
+  const fileList = (kind: "content" | "audio" | "transcript", empty: string) => {
     const list = files.filter((f) => f.kind === kind);
     return list.length === 0 ? (
       <p className="rounded-xl bg-ds-subtle/50 px-4 py-6 text-center text-sm text-ds-text">{empty}</p>
@@ -191,7 +192,14 @@ export async function B2CTicket({ s, trainerView = false, rights = { content: fa
           <div className="p-5">{fileList("content", trainerView ? "No content shared yet." : "No content shared yet. Upload the slides, guide or files the trainer needs; they're emailed when you do.")}</div>
         </Panel>
         <Panel icon={<LayersIcon size={16} />} title="Session audio" meta={`(${files.filter((f) => f.kind === "audio").length})`} action={rights.audio ? <B2CFileUploader sessionId={s.id} kind="audio" /> : undefined}>
-          <div className="p-5">{fileList("audio", s.date > todayISO() ? "The audio can be added once the session day has come." : "No audio yet. Upload the session recording (MP3, M4A or WAV).")}</div>
+          <div className="p-5">{fileList("audio", s.date > todayISO() ? "The audio can be added once the session day has come." : "No audio yet. Upload the session recording (MP3, M4A or WAV).")}
+            {transcribed && (
+              <div className="mt-4">
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ds-text">Transcript</h3>
+                {fileList("transcript", "")}
+              </div>
+            )}
+          </div>
         </Panel>
       </div>
 
