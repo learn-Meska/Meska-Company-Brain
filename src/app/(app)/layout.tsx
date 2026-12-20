@@ -3,6 +3,7 @@ import { booksShooting } from "@/lib/shooting";
 import { Bell } from "@/components/bell";
 import { managesCertificates } from "@/lib/certificates";
 import { managesClientEmails } from "@/lib/client-emails";
+import { managesFeatureRequests } from "@/lib/feature-requests";
 import { Nav, type NavItem } from "@/components/nav";
 import { can, canEditSettings, requireUser, ROLE_LABEL } from "@/lib/auth";
 import { setViewAs, signOut } from "@/app/auth/actions";
@@ -47,6 +48,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     const p = u.role === "trainer" ? "My" : "My trainer";
     items.push({ href: "/me", label: `${p} profile` }, { href: "/me/calendar", label: "My calendar" }, { href: "/me/availability", label: "My availability" }, { href: "/me/bookings", label: "My trainings" }, { href: "/me/compensation", label: "My compensation" });
   }
+  // Everyone asks for features here; the managers open on the dashboard of all requests (not while previewing another view).
+  const allRequests = u.role === u.real_role && (await managesFeatureRequests(u));
+  if (allRequests) items.splice(1, 0, { href: "/feature-requests/dashboard", label: "Feature requests" });
+  else items.push({ href: "/feature-requests", label: "Feature requests" });
   const roleLabel = ROLE_LABEL[u.role];
   const canSwitch = u.views.length > 1;
   const switchLabel = u.real_role === "admin" ? "View as" : "Switch access";

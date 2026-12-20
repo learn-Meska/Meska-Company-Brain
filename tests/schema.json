@@ -197,7 +197,8 @@
   ],
   "buckets": [
     "proposals",
-    "certificates"
+    "certificates",
+    "feature-requests"
   ],
   "training_certificates": [
     "training_key",
@@ -257,5 +258,34 @@
     "reminded_on",
     "updated_by",
     "updated_at"
+  ],
+  "feature_requests": [
+    "id",
+    "kind",
+    "area",
+    "title",
+    "description",
+    "images",
+    "status",
+    "expected_on",
+    "merged_into",
+    "created_by",
+    "created_by_name",
+    "created_by_role",
+    "created_at",
+    "updated_at"
+  ],
+  "feature_request_updates": [
+    "id",
+    "request_id",
+    "author_id",
+    "author_name",
+    "by_manager",
+    "message",
+    "status_from",
+    "status_to",
+    "expected_from",
+    "expected_to",
+    "created_at"
   ]
 }

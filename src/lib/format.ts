@@ -90,6 +90,9 @@ export function friendlyError(msg: string | undefined) {
 }
 
 export const AUDIT_LABEL: Record<string, string> = {
+  feature_requested: "Feature requested or problem reported",
+  feature_request_answered: "Feature request answered",
+  feature_request_merged: "Feature request merged",
   client_email_confirmed: "Client email confirmed, to be sent on its own",
   client_email_cancelled: "Client email unscheduled",
   client_email_sent: "Client email sent",
