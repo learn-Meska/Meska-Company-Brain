@@ -1,5 +1,6 @@
 "use server";
 
+import { alertIfReady } from "@/lib/client-emails";
 import { sendShootingAlerts } from "@/lib/shooting-alerts";
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
@@ -149,6 +150,7 @@ export async function createRequest(input: NewRequest) {
       days: dealDays,
       proposal_path: input.proposal.path,
       proposal_name: String(input.proposal.name).slice(0, 200),
+      ...(input.client_needs?.trim() ? { client_needs: input.client_needs.trim() } : {}),
       proposal_size: Number.isFinite(Number(input.proposal.size)) ? Number(input.proposal.size) : null,
       created_by: me.id,
     })
@@ -506,6 +508,8 @@ export async function respondBooking(id: string, accept: boolean, comment: strin
   });
   // A decline takes the trainer off, so a waiting "different trainer" request no longer applies.
   if (!accept) await settleChangeRequests(b, null);
+  // The last open day was confirmed: the client's welcome email is ready for its manager to approve.
+  if (accept) after(() => alertIfReady(id));
   refresh();
   return { ok: accept ? "Thank you, the assignment is confirmed." : "Your response was sent." };
 }

@@ -465,16 +465,31 @@ export function clientRequestDraft(r: ClientRequest) {
   return { subject, body };
 }
 
-const inline = (s: string) => h(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+// **bold**, [text](https://…) and plain https:// links
+const LINK = 'style="color:#2563EB;font-weight:600"';
+const inline = (s: string) =>
+  h(s)
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+)/g, (_, text, url, bare) => `<a href="${url ?? bare}" ${LINK}>${text ?? bare}</a>`)
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
 
-// The branded email around the text: blank lines split paragraphs; "1." and "-" lines become lists.
-export function clientEmailHtml(body: string) {
-  const blocks = body
+// "| a | b |" lines: the first is the header. A colour behind it is set as an attribute too, since Gmail drops
+// the CSS shorthand.
+function tableHtml(lines: string[]) {
+  const [head, ...rows] = lines.map((l) => l.replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
+  const th = head.map((c) => `<th align="left" bgcolor="#0B1E3A" style="padding:9px 12px;background-color:#0B1E3A;color:#ffffff;font-size:12px;font-weight:600">${inline(c)}</th>`).join("");
+  const tr = rows.map((r) => `<tr>${r.map((c) => `<td style="padding:9px 12px;border-top:1px solid #E1E7F1;font-size:13.5px;color:#1A2436;vertical-align:top">${inline(c)}</td>`).join("")}</tr>`).join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;border:1px solid #E1E7F1;border-radius:10px;border-collapse:separate;overflow:hidden"><tr>${th}</tr>${tr}</table>`;
+}
+
+// The text as HTML: blank lines split paragraphs; "1." and "-" lines become lists, "| a | b |" lines a table.
+export function clientEmailBlocks(body: string) {
+  return body
     .replace(/\r/g, "")
     .trim()
     .split(/\n\s*\n/)
     .map((b) => {
       const lines = b.split("\n").map((l) => l.trim()).filter(Boolean);
+      if (lines.length > 1 && lines.every((l) => /^\|.*\|$/.test(l))) return tableHtml(lines);
       if (lines.length && lines.every((l) => /^\d+[.)]\s/.test(l)))
         return `<ol style="margin:0 0 16px;padding-left:20px">${lines.map((l) => `<li style="margin:0 0 10px">${inline(l.replace(/^\d+[.)]\s+/, ""))}</li>`).join("")}</ol>`;
       if (lines.length && lines.every((l) => /^[-•]\s/.test(l)))
@@ -482,12 +497,17 @@ export function clientEmailHtml(body: string) {
       return `<p style="margin:0 0 14px">${lines.map(inline).join("<br>")}</p>`;
     })
     .join("\n");
+}
+
+// The branded email around the text.
+export function clientEmailHtml(body: string, heading = "Your team's certificates of completion") {
+  const blocks = clientEmailBlocks(body);
   return `<!doctype html><html><body style="margin:0;background:#F5F7FC;font-family:Poppins,Segoe UI,Arial,sans-serif;color:#1F2937">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F5F7FC;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #E1E7F1">
-<tr><td style="background:linear-gradient(150deg,#0B1E3A,#14315E 45%,#1D4ED8);padding:22px 28px;color:#fff">
+<tr><td bgcolor="#0B1E3A" style="background-color:#0B1E3A;background-image:linear-gradient(150deg,#0B1E3A,#14315E 45%,#1D4ED8);padding:22px 28px;color:#ffffff">
 <img src="cid:meska-logo" alt="Meska AI" width="140" style="display:block;height:auto;border:0;margin-bottom:12px">
-<div style="font-size:19px;font-weight:700">Your team's certificates of completion</div></td></tr>
+<div style="font-size:19px;font-weight:700">${h(heading)}</div></td></tr>
 <tr><td style="padding:26px 28px;font-size:14.5px;line-height:1.65;color:#33415C">
 ${blocks}
 </td></tr>

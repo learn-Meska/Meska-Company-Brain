@@ -47,10 +47,10 @@ export function Form({
   );
 }
 
-export function Submit({ children, className = "btn", pending }: { children: ReactNode; className?: string; pending?: string }) {
+export function Submit({ children, className = "btn", pending, name, value }: { children: ReactNode; className?: string; pending?: string; name?: string; value?: string }) {
   const busy = useContext(Pending);
   return (
-    <button type="submit" className={className} disabled={busy}>
+    <button type="submit" name={name} value={value} className={className} disabled={busy}>
       {busy ? (pending ?? "Saving…") : children}
     </button>
   );

@@ -90,6 +90,10 @@ export function friendlyError(msg: string | undefined) {
 }
 
 export const AUDIT_LABEL: Record<string, string> = {
+  client_email_confirmed: "Client email confirmed, to be sent on its own",
+  client_email_cancelled: "Client email unscheduled",
+  client_email_sent: "Client email sent",
+  client_email_ticked: "Client email box ticked or cleared by hand",
   shooting_booked: "Video shooting booked",
   shooting_cancelled: "Video shooting cancelled",
   b2c_imported: "B2C sessions uploaded",

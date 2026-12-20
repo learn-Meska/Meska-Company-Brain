@@ -218,8 +218,12 @@ export type NewRequest = {
   value_per_day: number;
   deal_days: number;
   same_trainer: boolean;
+  // optional: what the client should prepare, told to them in the dates confirmation
+  client_needs?: string;
   days: NewRequestDay[];
 };
+
+export const MAX_CLIENT_NEEDS = 500;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const PAST_DATE = "Trainings can't be scheduled on a date that has already passed.";
@@ -253,6 +257,7 @@ export function requestError(input: NewRequest, who: { canAssign: boolean; userI
   const ve = dealValueError(Number(input.value_per_day), Number(input.deal_days));
   if (ve) return ve;
   // Step 4: training days
+  if (input.client_needs != null && (typeof input.client_needs !== "string" || input.client_needs.length > MAX_CLIENT_NEEDS)) return `Keep what the client should prepare under ${MAX_CLIENT_NEEDS} characters.`;
   if (!Array.isArray(input.days) || !input.days.length) return "Add at least one training day.";
   if (input.days.length > MAX_DEAL_DAYS) return "Too many training days.";
   for (const d of input.days) {

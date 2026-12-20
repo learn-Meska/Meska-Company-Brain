@@ -2,6 +2,7 @@ import { seesTranscripts } from "@/lib/team-access";
 import { booksShooting } from "@/lib/shooting";
 import { Bell } from "@/components/bell";
 import { managesCertificates } from "@/lib/certificates";
+import { managesClientEmails } from "@/lib/client-emails";
 import { Nav, type NavItem } from "@/components/nav";
 import { can, canEditSettings, requireUser, ROLE_LABEL } from "@/lib/auth";
 import { setViewAs, signOut } from "@/app/auth/actions";
@@ -31,6 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (has("content.view")) items.push({ href: "/content", label: "Content requests" });
     if (canEditSettings(u)) items.push({ href: "/admin/feedback-form", label: "Feedback form" });
     if (await managesCertificates(u)) items.push({ href: "/admin/certificates", label: "Certificates" });
+    if (await managesClientEmails(u)) items.push({ href: "/admin/client-confirmations", label: "Client confirmations" });
     if (u.role === "growth") items.push({ href: "/feedback", label: "Feedback" });
     if (u.role === "admin") items.push({ href: "/feedback", label: "Feedback" }, { href: "/admin/settings", label: "Scoring & lists" }, { href: "/admin/users", label: "Team & access" }, { href: "/admin/b2c", label: "Add B2C data" }, { href: "/admin/feedback", label: "Feedback import" }, { href: "/admin/logs", label: "Activity log" });
     else {
