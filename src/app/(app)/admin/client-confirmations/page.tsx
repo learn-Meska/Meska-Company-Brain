@@ -7,7 +7,7 @@ import { nowTimeCairo, todayISO } from "@/lib/format";
 // Client email managers only: each upcoming training's welcome email with the confirmed dates, and the reminder
 // the day before it starts. ?open=<booking id>&kind= opens one (the links in the alert emails).
 export default async function ClientConfirmationsPage({ searchParams }: { searchParams: Promise<{ open?: string; kind?: string }> }) {
-  await requireClientEmailManager();
+  const me = await requireClientEmailManager();
   const { open, kind } = await searchParams;
   const today = todayISO();
   const now = nowTimeCairo();
@@ -29,6 +29,7 @@ export default async function ClientConfirmationsPage({ searchParams }: { search
       program: t.program,
       contactName: t.contactName,
       contactEmail: t.contactEmail,
+      growthName: t.growth && t.growth.email.toLowerCase() !== me.email.toLowerCase() ? t.growth.name : null,
       dates: t.days.map((d) => d.date),
       openDays: t.days.filter((d) => d.status !== "confirmed").length,
       sendBy: sendBy(t.days[0].date),

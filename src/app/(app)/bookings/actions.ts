@@ -10,7 +10,7 @@ import { can, requireAccess, requireRole, requireTrainer, requireUser, type Curr
 import { db } from "@/lib/supabase";
 import { esc, siteUrl } from "@/lib/email";
 import { trainingIcs } from "@/lib/ics";
-import { cairoStart, fmtDate, fmtTime, friendlyError, isUuid, nowTimeCairo, slotsFor, todayISO, trainerTitle } from "@/lib/format";
+import { cairoStart, fmtDate, fmtTime, friendlyError, isUuid, nowTimeCairo, slotsFor, STATUS_LABEL, todayISO, trainerTitle } from "@/lib/format";
 import { isSupportRole, MAX_SHADOWERS, SUPPORT, SUPPORT_ROLES, supportCols, type SupportRole } from "@/lib/phase";
 import { supportError, supportIsPast, supportLines, supportNames, supportOf, tellSupport } from "@/lib/support";
 import { assignableTrainers, trainerStatusesFor } from "@/lib/availability";
@@ -458,60 +458,100 @@ async function emailAssignment(b: BookingRow) {
 /* ---------- Trainer confirms or declines ---------- */
 
 export async function respondBooking(id: string, accept: boolean, comment: string) {
+  return respondBookings([id], accept, comment);
+}
+
+// One answer (and one reason) for every day the trainer ticked in My trainings. The team gets one email per training,
+// listing its days. Days that were answered, reassigned or cancelled in the meantime are left alone.
+export async function respondBookings(ids: string[], accept: boolean, comment: string) {
   const me = await requireTrainer();
-  const [b] = await loadBookings([id]);
-  if (!b || b.trainer_id !== me.trainer_id) return { error: "Booking not found." };
-  if (b.status !== "awaiting_trainer") return { error: "This booking no longer needs a response." };
-  if (!accept && !comment.trim()) return { error: "Please tell us why you can't take it." };
-  if (comment.length > 2000) return { error: "Please keep the comment under 2,000 characters." };
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(isUuid)) return { error: "Booking not found." };
+  const reason = String(comment ?? "").trim();
+  const mine = me.trainer_id ? (await loadBookings([...new Set(ids)])).filter((b) => b.trainer_id === me.trainer_id) : [];
+  if (!mine.length) return { error: "Booking not found." };
+  const gone = { error: mine.length === 1 ? "This booking no longer needs a response." : "These trainings no longer need a response." };
+  const waiting = mine.filter((b) => b.status === "awaiting_trainer");
+  if (!waiting.length) return gone;
+  if (!accept && !reason) return { error: "Please tell us why you can't take it." };
+  if (reason.length > 2000) return { error: "Please keep the comment under 2,000 characters." };
   // A decline puts the training back to "Needs a trainer" so the booking team can reassign it.
   // The status/trainer guard makes a second click, or a cancellation in between, a no-op.
+  const now = new Date().toISOString();
   const { data: changed, error } = await db()
     .from("bookings")
     .update(
       accept
-        ? { status: "confirmed", trainer_comment: comment.trim() || null, trainer_responded_at: new Date().toISOString() }
-        : { status: "needs_trainer", trainer_id: null, approver_id: null, decided_at: null, reminder_sent_at: null, trainer_comment: `${me.full_name} declined: ${comment.trim()}`, trainer_responded_at: new Date().toISOString() },
+        ? { status: "confirmed", trainer_comment: reason || null, trainer_responded_at: now }
+        : { status: "needs_trainer", trainer_id: null, approver_id: null, decided_at: null, reminder_sent_at: null, trainer_comment: `${me.full_name} declined: ${reason}`, trainer_responded_at: now },
     )
-    .eq("id", id)
+    .in("id", waiting.map((b) => b.id))
     .eq("status", "awaiting_trainer")
     .eq("trainer_id", me.trainer_id)
     .select("id");
   if (error) return { error: friendlyError(error.message) };
-  if (!changed?.length) return { error: "This booking no longer needs a response." };
-  await audit(me.id, accept ? "booking_confirmed" : "booking_declined", id, { comment, program: title(b) });
-  // Everyone on the training hears the answer: Training Excellence, admins, the Growth requester and the content team.
+  const done = waiting.filter((b) => changed?.some((c) => c.id === b.id)).sort((a, b) => a.date.localeCompare(b.date) || a.start_time.localeCompare(b.start_time));
+  if (!done.length) return gone;
+  for (const b of done) await audit(me.id, accept ? "booking_confirmed" : "booking_declined", b.id, { comment: reason, program: title(b) });
+  const trainings = new Map<string, BookingRow[]>();
+  for (const b of done) {
+    const key = b.deal_id ?? b.batch_id ?? b.id;
+    trainings.set(key, [...(trainings.get(key) ?? []), b]);
+  }
+  for (const days of trainings.values()) {
+    await tellResponse(me, days, accept, reason);
+    // A decline takes the trainer off, so a waiting "different trainer" request no longer applies.
+    if (!accept) await settleChangeRequests(days[0], null);
+  }
+  // The last open day was confirmed: the client's welcome email is ready for its manager to approve.
+  if (accept)
+    after(async () => {
+      for (const days of trainings.values()) await alertIfReady(days[0].id);
+    });
+  refresh();
+  const n = done.length;
+  const left = ids.length > 1 && n < new Set(ids).size ? " The others no longer needed a response." : "";
+  if (n === 1) return { ok: (accept ? "Thank you, the assignment is confirmed." : "Your response was sent.") + left };
+  return { ok: (accept ? `Thank you, ${n} training days are confirmed.` : `Your response was sent for ${n} training days. Training Excellence will assign another trainer.`) + left };
+}
+
+// Everyone on the training hears the answer: Training Excellence, admins, the Growth requester and the content team.
+async function tellResponse(me: CurrentUser, days: BookingRow[], accept: boolean, reason: string) {
+  const [b] = days;
+  const many = days.length > 1;
   const status = accept ? "confirmed" : "needs_trainer";
+  const what = many ? `${b.program_name} — ${days.length} days` : title(b);
+  const rows: [string, string][] = many
+    ? [
+        ["Program", esc(b.program_name)],
+        ...days.map((d) => [`Day ${d.day_number}`, `${esc(when(d))}<br>${esc(d.location || "Location to be confirmed")}`] as [string, string]),
+        ["Industry", esc(b.industry?.name ?? "—")],
+        ["Status", esc(STATUS_LABEL[status])],
+      ]
+    : bookingRows({ ...b, status });
   await notify(await trainingTeam(b, me), {
-    title: accept ? `${me.full_name} confirmed ${title(b)}` : `${me.full_name} declined ${title(b)} — trainer needed`,
-    body: accept ? when(b) : `Reason: ${comment.trim()}. It's back to “Needs a trainer”.`,
-    link: `/bookings/${id}`,
+    title: accept ? `${me.full_name} confirmed ${what}` : `${me.full_name} declined ${what} — trainer needed`,
+    body: accept ? days.map(when).join(" · ") : `Reason: ${reason}. ${many ? "They're" : "It's"} back to “Needs a trainer”.`,
+    link: `/bookings/${b.id}`,
     email: accept
       ? {
-          subject: `Confirmed: ${me.full_name} will deliver ${title(b)} on ${fmtDate(b.date, { day: "numeric", month: "short" })}`,
+          subject: many ? `Confirmed: ${me.full_name} will deliver ${what}` : `Confirmed: ${me.full_name} will deliver ${what} on ${fmtDate(b.date, { day: "numeric", month: "short" })}`,
           heading: "The trainer confirmed",
           step: "confirmed",
-          intro: `<b>${esc(me.full_name)}</b> confirmed they will deliver this training.`,
+          intro: `<b>${esc(me.full_name)}</b> confirmed they will deliver ${many ? `these ${days.length} days` : "this training"}.`,
           next: ["The training is scheduled. The trainer will get the content once it's submitted, and the feedback QR code on the day."],
-          rows: [...bookingRows({ ...b, status }), ...(comment.trim() ? [["Comment", esc(comment.trim())] as [string, string]] : [])],
+          rows: [...rows, ...(reason ? [["Comment", esc(reason)] as [string, string]] : [])],
           button: "View the training",
         }
       : {
-          subject: `Action needed: ${me.full_name} declined ${title(b)} — a new trainer is needed`,
+          subject: `Action needed: ${me.full_name} declined ${what} — a new trainer is needed`,
           heading: "The trainer declined",
           step: "requested",
-          intro: `<b>${esc(me.full_name)}</b> can't deliver this training. It's back to <b>Needs a trainer</b>.`,
-          next: ["<b>Training Excellence:</b> open the training and assign another trainer. The new trainer is then emailed to confirm."],
-          rows: [...bookingRows({ ...b, status }), ["Reason", esc(comment.trim())]],
+          intro: `<b>${esc(me.full_name)}</b> can't deliver ${many ? `these ${days.length} days. They're` : "this training. It's"} back to <b>Needs a trainer</b>.`,
+          next: [`<b>Training Excellence:</b> open the training and assign another trainer${many ? " for each of these days" : ""}. The new trainer is then emailed to confirm.`],
+          rows: [...rows, ["Reason", esc(reason)]],
           button: "View the training",
         },
   });
-  // A decline takes the trainer off, so a waiting "different trainer" request no longer applies.
-  if (!accept) await settleChangeRequests(b, null);
-  // The last open day was confirmed: the client's welcome email is ready for its manager to approve.
-  if (accept) after(() => alertIfReady(id));
-  refresh();
-  return { ok: accept ? "Thank you, the assignment is confirmed." : "Your response was sent." };
 }
 
 /* ---------- Edit ---------- */

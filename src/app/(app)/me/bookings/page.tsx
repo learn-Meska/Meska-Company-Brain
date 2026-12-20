@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/page-header";
 import Link from "next/link";
+import { RespondList } from "@/components/respond-list";
 import { StatusBadge } from "@/components/status";
 import { requireTrainer } from "@/lib/auth";
 import { db } from "@/lib/supabase";
@@ -28,15 +29,17 @@ export default async function MyBookingsPage({ searchParams }: PageProps<"/me/bo
     : { data: [] };
   const helping = (watch ?? []) as BookingRow[];
   const anyTime = await deliveryAnyTime();
-  // Days that need the trainer now come first: a session that started and isn't marked as delivered, or an
-  // assignment whose date passed without an answer. They would otherwise sink into "Past".
-  const due = rows.filter((b) => deliveryState(b, undefined, anyTime) === "ready" || (b.status === "awaiting_trainer" && b.date < today));
-  const upcoming = rows.filter((b) => !due.includes(b) && b.date >= today && b.status !== "cancelled");
-  const other = rows.filter((b) => !due.includes(b) && !upcoming.includes(b));
+  // Days that need the trainer now come first: assignments to confirm or decline (also ones whose date already
+  // passed), then sessions that started and aren't marked as delivered. They would otherwise sink into "Past".
+  const waiting = rows.filter((b) => b.status === "awaiting_trainer").reverse();
+  const answered = rows.filter((b) => b.status !== "awaiting_trainer");
+  const due = answered.filter((b) => deliveryState(b, undefined, anyTime) === "ready");
+  const upcoming = answered.filter((b) => !due.includes(b) && b.date >= today && b.status !== "cancelled");
+  const other = answered.filter((b) => !due.includes(b) && !upcoming.includes(b));
   const Item = ({ b }: { b: BookingRow }) => {
     const state = deliveryState(b, undefined, anyTime);
     return (
-      <Link href={`/me/bookings/${b.id}`} className={`card flex flex-wrap items-center justify-between gap-3 transition hover:border-blue ${b.status === "awaiting_trainer" || state === "ready" ? "border-blue" : ""}`}>
+      <Link href={`/me/bookings/${b.id}`} className={`card flex flex-wrap items-center justify-between gap-3 transition hover:border-blue ${state === "ready" ? "border-blue" : ""}`}>
         <div>
           <b>{trainerTitle(b)}</b>
           <div className="text-sm text-muted">{fmtDate(b.date)} · {fmtTime(b.start_time)} – {fmtTime(b.end_time)}</div>
@@ -54,14 +57,25 @@ export default async function MyBookingsPage({ searchParams }: PageProps<"/me/bo
     <div className="space-y-5">
       <PageHeader kicker="My trainings" title={<>Booked days</>} />
       {declined && <p className="rounded-xl bg-good-bg px-4 py-3 text-sm text-good">Your response was sent. Training Excellence will assign another trainer.</p>}
+      <RespondList
+        kind="b2b"
+        items={waiting.map((b) => ({
+          id: b.id,
+          title: trainerTitle(b),
+          when: `${fmtDate(b.date)} · ${fmtTime(b.start_time)} – ${fmtTime(b.end_time)}`,
+          detail: [b.industry?.name, b.location ?? "Location TBC"].filter(Boolean).join(" · "),
+          href: `/me/bookings/${b.id}`,
+          past: b.date < today,
+        }))}
+      />
       {due.length > 0 && (
         <>
           <h2 className="h2">Needs your action</h2>
           <div className="space-y-2">{due.map((b) => <Item key={b.id} b={b} />)}</div>
-          <h2 className="h2 pt-2">Upcoming</h2>
         </>
       )}
-      <div className="space-y-2">{upcoming.length ? upcoming.map((b) => <Item key={b.id} b={b} />) : <p className="card text-muted">No upcoming trainings.</p>}</div>
+      {(due.length > 0 || waiting.length > 0) && <h2 className="h2 pt-2">Upcoming</h2>}
+      <div className="space-y-2">{upcoming.length ? upcoming.map((b) => <Item key={b.id} b={b} />) : <p className="card text-muted">{waiting.length ? "No confirmed trainings yet." : "No upcoming trainings."}</p>}</div>
       {helping.length > 0 && (
         <>
           <h2 className="h2 pt-2">Co-facilitating and shadowing</h2>

@@ -53,18 +53,19 @@ export async function submitClientEmail(fd: FormData) {
     if (error) return { error: "Couldn't save the contact. Please try again." };
   }
 
+  const inCc = t.growth && t.growth.email.toLowerCase() !== me.email.toLowerCase() ? `you and ${t.growth.name}` : "you";
   const on = mode === "confirm" ? autoSendOn(kind, t.days[0].date, today, nowTimeCairo()) : null;
   if (on) {
     if (!(await approveClientEmail(t, kind, { subject, body, to }, me.id, on))) return { error: "Couldn't save. Please try again." };
     await audit(me.id, "client_email_confirmed", t.bookingId, { kind, to, send_on: on });
     revalidatePath(PAGE);
-    return { ok: `Confirmed. It goes to ${to} on ${fmtDate(on, { weekday: "long", day: "numeric", month: "long" })} at about 9 AM, with you in CC.` };
+    return { ok: `Confirmed. It goes to ${to} on ${fmtDate(on, { weekday: "long", day: "numeric", month: "long" })} at about 9 AM, with ${inCc} in CC.` };
   }
   const r = await sendClientEmail(t, kind, { subject, body, to }, me);
   revalidatePath(PAGE);
   if (r === "taken") return { error: "This email was just sent by someone else. Reload the page." };
   if (r === "failed") return { error: "The email couldn't be sent. Please try again." };
-  return { ok: `Sent to ${to}, with you in CC.` };
+  return { ok: `Sent to ${to}, with ${inCc} in CC.` };
 }
 
 // Takes back a Confirm before the email goes out. The edited text is kept.

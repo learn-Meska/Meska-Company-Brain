@@ -66,7 +66,7 @@ vi.mock("@/lib/notify", async (importOriginal) => {
   };
 });
 
-const { assignTrainer, cancelBooking, cancelTraining, createAudioUpload, createTeamAudioUpload, recordTeamAudioFile, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, reopenTraining, respondBooking, setSupport, submitBrief } = await import("@/app/(app)/bookings/actions");
+const { assignTrainer, cancelBooking, cancelTraining, createAudioUpload, createTeamAudioUpload, recordTeamAudioFile, deleteTraining, editAvailability, editBooking, editTrainerOptions, reassignTraining, recordAudioFile, recordBriefFile, reopenTraining, respondBooking, respondBookings, setSupport, submitBrief } = await import("@/app/(app)/bookings/actions");
 const { requestChange, resolveChangeRequest, withdrawChangeRequest } = await import("@/app/(app)/bookings/change-actions");
 const { saveParticipants } = await import("@/app/(app)/bookings/deal-actions");
 
@@ -743,5 +743,45 @@ describe("reopening a delivered training", () => {
     h.me = { id: "x", role: "admin", real_role: "approver", full_name: "X", trainer_id: null } as typeof h.me;
     expect(await reopenTraining(form({ id: DONE_DAY, day: DONE_DAY, reason: "Fix the report" }))).toEqual({ error: expect.stringMatching(/company admins/) });
     expect(row(DONE_DAY).finished_at).toBe(DONE);
+  });
+});
+
+describe("a trainer answers several days at once", () => {
+  const OTHER_DEAL = "55555555-5555-4555-8555-555555555556";
+  const days = () => [
+    day(DONE_DAY, 1, { status: "awaiting_trainer" }),
+    day(NEXT_DAY, 2, { status: "awaiting_trainer" }),
+    day(LAST_DAY, 1, { status: "awaiting_trainer", deal_id: OTHER_DEAL, program_name: "Copilot" }),
+  ];
+  beforeEach(() => {
+    h.fake.tables.bookings = days();
+    h.notified = [];
+    h.audits = [];
+    h.me = { id: "trainer-user", role: "trainer", full_name: "Trainer One", trainer_id: TRAINER };
+  });
+  it("confirms only the ticked days, with one message per training", async () => {
+    expect(await respondBookings([DONE_DAY, NEXT_DAY], true, "")).toEqual({ ok: "Thank you, 2 training days are confirmed." });
+    expect([row(DONE_DAY).status, row(NEXT_DAY).status, row(LAST_DAY).status]).toEqual(["confirmed", "confirmed", "awaiting_trainer"]);
+    expect(h.notified.map((n) => n.title)).toEqual(["Trainer One confirmed AI in HR — 2 days"]);
+    expect(h.audits).toEqual(["booking_confirmed", "booking_confirmed"]);
+  });
+  it("tells each training's team about its own days", async () => {
+    await respondBookings([DONE_DAY, NEXT_DAY, LAST_DAY], true, "");
+    expect(h.notified.map((n) => n.title)).toEqual(["Trainer One confirmed AI in HR — 2 days", "Trainer One confirmed Copilot — Day 1"]);
+  });
+  it("declines the ticked days with one reason, and needs it", async () => {
+    expect(await respondBookings([NEXT_DAY, LAST_DAY], false, " ")).toEqual({ error: expect.stringMatching(/tell us why/) });
+    expect(row(NEXT_DAY)).toMatchObject({ status: "awaiting_trainer", trainer_id: TRAINER });
+    expect(await respondBookings([NEXT_DAY, LAST_DAY], false, "Travelling")).toEqual({ ok: expect.stringMatching(/2 training days/) });
+    for (const id of [NEXT_DAY, LAST_DAY]) expect(row(id)).toMatchObject({ status: "needs_trainer", trainer_id: null, trainer_comment: "Trainer One declined: Travelling" });
+    expect(row(DONE_DAY)).toMatchObject({ status: "awaiting_trainer", trainer_id: TRAINER });
+  });
+  it("leaves alone days that were cancelled, or belong to another trainer", async () => {
+    Object.assign(row(NEXT_DAY), { status: "cancelled" });
+    Object.assign(row(LAST_DAY), { trainer_id: "33333333-3333-4333-8333-333333333334" });
+    expect(await respondBookings([DONE_DAY, NEXT_DAY, LAST_DAY], true, "")).toEqual({ ok: expect.stringMatching(/confirmed\. The others no longer/) });
+    expect([row(DONE_DAY).status, row(NEXT_DAY).status, row(LAST_DAY).status]).toEqual(["confirmed", "cancelled", "awaiting_trainer"]);
+    expect(await respondBookings([LAST_DAY], true, "")).toEqual({ error: "Booking not found." });
+    expect(await respondBookings([], true, "")).toEqual({ error: "Booking not found." });
   });
 });
