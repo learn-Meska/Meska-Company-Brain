@@ -78,7 +78,8 @@
     "proposal_size",
     "segment",
     "created_by",
-    "created_at"
+    "created_at",
+    "client_needs"
   ],
   "b2c_sessions": [
     "id",
@@ -237,5 +238,24 @@
     "after",
     "created_at",
     "sent_at"
+  ],
+  "client_emails": [
+    "training_key",
+    "kind",
+    "subject",
+    "body",
+    "approved_at",
+    "approved_by",
+    "approved_signature",
+    "send_to",
+    "send_on",
+    "sent_at",
+    "sent_to",
+    "by_hand",
+    "days_signature",
+    "notified_signature",
+    "reminded_on",
+    "updated_by",
+    "updated_at"
   ]
 }

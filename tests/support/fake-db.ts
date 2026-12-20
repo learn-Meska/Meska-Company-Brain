@@ -21,6 +21,7 @@ export function createFakeDb(seed: { trainers?: Row[]; lookups?: Row[] } = {}) {
   class Query implements PromiseLike<Result> {
     private op: "select" | "insert" | "update" | "delete" | "upsert" = "select";
     private conflict: string[] = [];
+    private keep = false;
     private payload: unknown;
     private filters: [string, string, unknown][] = [];
     private one: "single" | "maybe" | null = null;
@@ -36,7 +37,8 @@ export function createFakeDb(seed: { trainers?: Row[]; lookups?: Row[] } = {}) {
       return this;
     }
     // ON CONFLICT (onConflict columns) DO UPDATE
-    upsert(p: unknown, opts: { onConflict?: string } = {}) {
+    upsert(p: unknown, opts: { onConflict?: string; ignoreDuplicates?: boolean } = {}) {
+      this.keep = !!opts.ignoreDuplicates;
       this.op = "upsert";
       this.payload = p;
       this.conflict = (opts.onConflict ?? "id").split(",").map((c) => c.trim());
@@ -83,6 +85,11 @@ export function createFakeDb(seed: { trainers?: Row[]; lookups?: Row[] } = {}) {
       this.filters.push(["in", k, v]);
       return this;
     }
+    // only the "eq" and "is" forms the app uses
+    filter(k: string, op: string, v: unknown) {
+      this.filters.push([op, k, v]);
+      return this;
+    }
     contains(k: string, v: unknown[]) {
       this.filters.push(["contains", k, v]);
       return this;
@@ -124,6 +131,7 @@ export function createFakeDb(seed: { trainers?: Row[]; lookups?: Row[] } = {}) {
         const list = (Array.isArray(this.payload) ? this.payload : [this.payload]) as Row[];
         for (const r of list) {
           const hit = rows(t).find((x) => this.conflict.every((c) => x[c] === r[c]));
+          if (hit && this.keep) continue;
           if (hit) Object.assign(hit, r);
           else rows(t).push({ id: fakeId(next++), ...r });
         }

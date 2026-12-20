@@ -15,6 +15,7 @@ import {
   dealValueError,
   fmtAmount,
   parseAmount,
+  MAX_CLIENT_NEEDS,
   parseParticipants,
   PARTICIPANTS_TEMPLATE_CSV,
   PARTICIPANTS_TEMPLATE_NAME,
@@ -79,6 +80,9 @@ export function RequestBuilder({
   const nDays = Number(dealDays);
   const valueError = valuePerDay || dealDays ? dealValueError(perDay, nDays) : null;
   const [same, setSame] = useState(false);
+  // how the training is delivered (the client is told); online days carry it as their location
+  const [format, setFormat] = useState<"" | "online" | "in_person">("");
+  const [needs, setNeeds] = useState("");
   const [days, setDays] = useState<Day[]>(
     initialDays.length
       ? initialDays.map((d, i) => ({ key: i + 1, date: d.date, start: d.start, end: d.end, location: "", trainerId: "" }))
@@ -165,6 +169,7 @@ export function RequestBuilder({
     if (people?.error) return setErr("The participants file has a problem (step 2). Fix it, or remove it to send the deal without an audience.");
     if (!proposal) return setErr("Upload the training outline (step 3).");
     if (dupDate) return setErr(`Day ${dupDate[0]} and Day ${dupDate[1]} are on the same date. Each training day needs its own date (step 4).`);
+    if (!format) return setErr("Choose whether the training is in person or online (step 4).");
     start(async () => {
       const r = await createRequest({
         ...f,
@@ -174,7 +179,8 @@ export function RequestBuilder({
         value_per_day: perDay,
         deal_days: nDays,
         same_trainer: same,
-        days: days.map((d, i) => ({ day_number: i + 1, date: d.date, start: d.start, end: d.end, location: d.location, trainer_id: canAssign ? d.trainerId || undefined : undefined })),
+        client_needs: needs.trim() || undefined,
+        days: days.map((d, i) => ({ day_number: i + 1, date: d.date, start: d.start, end: d.end, location: format === "online" ? "Online" : d.location, trainer_id: canAssign ? d.trainerId || undefined : undefined })),
       }).catch(() => ({ error: "That didn't go through. Check your connection and try again.", ids: undefined }));
       if (r.error) return setErr(r.error);
       router.push(r.ids?.length === 1 ? `/bookings/${r.ids[0]}?requested=1` : "/bookings?requested=1");
@@ -318,6 +324,23 @@ export function RequestBuilder({
           </div>
           <button type="button" onClick={addDay} className="btn-ghost">+ Add another day</button>
         </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <fieldset>
+            <legend className="label">How is it delivered? *</legend>
+            <div className="flex flex-wrap gap-4 pt-1 text-sm">
+              {([["in_person", "In person"], ["online", "Online"]] as const).map(([v, label]) => (
+                <label key={v} className="flex items-center gap-2">
+                  <input type="radio" name="format" checked={format === v} onChange={() => setFormat(v)} /> {label}
+                </label>
+              ))}
+            </div>
+            {format === "online" && <p className="mt-1 text-xs text-muted">Operations adds the meeting link later.</p>}
+          </fieldset>
+          <div>
+            <label className="label" htmlFor="client_needs">What should the client prepare? <span className="font-normal normal-case text-faint">(optional, in their confirmation email)</span></label>
+            <input id="client_needs" className="input" maxLength={MAX_CLIENT_NEEDS} placeholder="e.g. A laptop for each attendee and a projector" value={needs} onChange={(e) => setNeeds(e.target.value)} />
+          </div>
+        </div>
         {days.map((d, i) => (
           <div key={d.key} className="rounded-2xl border border-line p-4">
             <div className="mb-3 flex items-center justify-between">
@@ -344,7 +367,7 @@ export function RequestBuilder({
               </div>
               <div>
                 <label className="label" htmlFor={`l${d.key}`}>Location (address or map link)</label>
-                <input id={`l${d.key}`} className="input" value={d.location} onChange={(e) => patch(d.key, { location: e.target.value })} />
+                <input id={`l${d.key}`} className="input" disabled={format === "online"} value={format === "online" ? "Online" : d.location} onChange={(e) => patch(d.key, { location: e.target.value })} />
               </div>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
