@@ -46,7 +46,10 @@ export default async function MePage() {
       )}
       {pending.length > 0 && (
         <section className="rounded-2xl border-2 border-blue bg-[#F3F7FF] p-4">
-          <h2 className="h2 mb-2">{pending.length === 1 ? "1 assignment needs" : `${pending.length} assignments need`} your confirmation</h2>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="h2">{pending.length === 1 ? "1 assignment needs" : `${pending.length} assignments need`} your confirmation</h2>
+            <Link href="/me/bookings" className="btn">Confirm or decline</Link>
+          </div>
           <ul className="space-y-1 text-sm">
             {pending.map((p) => (
               <li key={p.id}>

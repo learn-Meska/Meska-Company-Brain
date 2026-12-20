@@ -95,6 +95,29 @@ describe("client emails, day by day", () => {
     expect(toClient()).toHaveLength(1);
   });
 
+  it("the Growth member who created the training is in CC, also on an email approved before", async () => {
+    await approve("confirmation", "2027-01-04");
+    fake.tables.app_users.push({ id: "fatma", email: "Fatma@meska.test", full_name: "Fatma N", roles: ["growth"] });
+    for (const b of fake.tables.bookings) b.created_by = "fatma";
+    await runClientEmails("2027-01-04");
+    expect(toClient().map((m) => m.cc)).toEqual(["amr@meska.test, fatma@meska.test"]);
+  });
+
+  it("only a current Growth member is added, and nobody twice", async () => {
+    const send = async (by: string) => {
+      for (const b of fake.tables.bookings) b.created_by = by;
+      fake.tables.client_emails = [];
+      const t = (await clientTraining("b1"))!;
+      await sendClientEmail(t, "confirmation", { ...emailFor(t, "confirmation"), to: CLIENT }, AMR);
+      return toClient().at(-1)!.cc;
+    };
+    fake.tables.app_users.push({ id: "left", email: "left@meska.test", full_name: "Left", roles: [] });
+    expect(await send("left")).toBe(AMR.email);
+    expect(await send("amr")).toBe(AMR.email);
+    fake.tables.app_users[0].roles = ["admin", "growth"];
+    expect(await send("amr")).toBe(AMR.email);
+  });
+
   it("a failed send isn't recorded as sent", async () => {
     state.ok = false;
     const t = (await clientTraining("b1"))!;

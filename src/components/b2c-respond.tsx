@@ -6,8 +6,8 @@ import { respondB2C } from "@/app/(app)/me/b2c/actions";
 
 const OFFLINE = { error: "That didn't go through. Check your connection and try again." };
 
-// Confirm or decline one B2C session, or confirm all of them at once.
-export function B2CRespond({ ids, all = false }: { ids: string[]; all?: boolean }) {
+// Confirm or decline one B2C session on its ticket (several at once: RespondList on /me/b2c).
+export function B2CRespond({ ids }: { ids: string[] }) {
   const router = useRouter();
   const [declining, setDeclining] = useState(false);
   const [comment, setComment] = useState("");
@@ -19,15 +19,6 @@ export function B2CRespond({ ids, all = false }: { ids: string[]; all?: boolean 
       setM(r);
       if (!r.error) router.refresh();
     });
-  if (all)
-    return (
-      <div className="flex flex-col items-end gap-1">
-        <button className="ds-btn ds-btn-primary" disabled={pending} onClick={() => go(true)}>
-          ✓ Confirm all {ids.length}
-        </button>
-        {m?.error && <p className="text-xs text-bad">{m.error}</p>}
-      </div>
-    );
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">

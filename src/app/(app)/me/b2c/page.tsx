@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { B2CRespond } from "@/components/b2c-respond";
+import { RespondList } from "@/components/respond-list";
 import { requireTrainer } from "@/lib/auth";
 import { B2C_SESSION_SELECT, b2cWhen, b2cWhere, type B2CSessionRow } from "@/lib/b2c-confirm";
 import { todayISO } from "@/lib/format";
@@ -22,7 +22,7 @@ export default async function MyB2CPage() {
           {b2cWhen(s)} · {b2cWhere(s)}
         </div>
       </div>
-      {s.status === "awaiting_trainer" ? <B2CRespond ids={[s.id]} /> : <span className="badge bg-good-bg text-good">Confirmed</span>}
+      <span className="badge bg-good-bg text-good">Confirmed</span>
     </li>
   );
   return (
@@ -31,14 +31,12 @@ export default async function MyB2CPage() {
         ← My profile
       </Link>
       <section className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold text-ds-heading">B2C sessions to confirm</h1>
-            <p className="text-sm text-ds-text">Confirm each session you were assigned, or tell us if you can&apos;t take one.</p>
-          </div>
-          {waiting.length > 1 && <B2CRespond ids={waiting.map((s) => s.id)} all />}
+        <div>
+          <h1 className="text-lg font-semibold text-ds-heading">B2C sessions to confirm</h1>
+          <p className="text-sm text-ds-text">Confirm each session you were assigned, or tell us if you can&apos;t take one.</p>
         </div>
-        {waiting.length ? <ul className="space-y-2">{waiting.map(card)}</ul> : <p className="ds-card p-4 text-sm text-ds-text">Nothing to confirm. You&apos;re all set.</p>}
+        <RespondList kind="b2c" items={waiting.map((s) => ({ id: s.id, title: `${s.program} ${s.cohort} — ${s.session}`, when: b2cWhen(s), detail: b2cWhere(s) }))} />
+        {!waiting.length && <p className="ds-card p-4 text-sm text-ds-text">Nothing to confirm. You&apos;re all set.</p>}
       </section>
       {confirmed.length > 0 && (
         <section className="space-y-3">

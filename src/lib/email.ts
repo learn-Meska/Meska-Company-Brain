@@ -29,7 +29,7 @@ export type Attachment = { filename: string; content: string | Buffer; contentTy
 
 // Every email is recorded in email_outbox; without Gmail credentials it stays "queued" so nothing is lost.
 // Resolves to false only when Gmail rejected it (a queued message is not a failure).
-// cc and replyTo: for emails to people outside Meska (a client), so a colleague is copied and sees the replies.
+// cc (one or more addresses, comma-separated) and replyTo: for emails to people outside Meska (a client), so colleagues are copied and one sees the replies.
 // noRetry: a failed send is reported to the caller, who sends again, so the scheduled retry must leave it alone.
 export type MailOptions = { cc?: string; replyTo?: string; noRetry?: boolean };
 

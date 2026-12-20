@@ -60,9 +60,10 @@ type DbDay = {
   status: string;
   contact_name: string | null;
   contact_email: string | null;
+  created_by: string | null;
   trainers: { full_name: string } | null;
 };
-const DAY = "id, deal_id, batch_id, program_name, date, start_time, end_time, location, meeting_link, status, contact_name, contact_email, trainers(full_name)";
+const DAY = "id, deal_id, batch_id, program_name, date, start_time, end_time, location, meeting_link, status, contact_name, contact_email, created_by, trainers(full_name)";
 
 export type Saved = {
   training_key: string;
@@ -93,6 +94,7 @@ export type Training = {
   needs: string | null;
   contactName: string;
   contactEmail: string;
+  growth: { name: string; email: string } | null; // the Growth member who created it: in CC on every client email
   days: ClientDay[];
   confirmation: Saved | null;
   reminder: Saved | null;
@@ -104,14 +106,19 @@ const hidden = (program: string) => process.env.NODE_ENV === "production" && /^q
 async function build(groups: DbDay[][]): Promise<Training[]> {
   const keys = groups.map((g) => trainingKey(g[0]));
   const dealIds = [...new Set(groups.map((g) => g[0].deal_id).filter((x): x is string => !!x))];
-  const [saved, deals] = await Promise.all([
+  const creatorIds = [...new Set(groups.map((g) => g[0].created_by).filter((x): x is string => !!x))];
+  const [saved, deals, creators] = await Promise.all([
     keys.length ? fetchAll<Saved>((a, b) => db().from("client_emails").select(SAVED).in("training_key", keys).order("training_key").order("kind").range(a, b)) : { data: [] as Saved[], error: null },
     dealIds.length ? db().from("deals").select("id, company_name, client_needs, segment").in("id", dealIds) : { data: [] },
+    creatorIds.length ? db().from("app_users").select("id, email, full_name, roles").in("id", creatorIds) : { data: [] },
   ]);
   // Never guess "not sent" from a failed read: that could send an email twice.
   if (saved.error) throw new Error("client_emails could not be read");
   type Deal = { id: string; company_name: string | null; client_needs: string | null; segment: string | null };
   const dealOf = new Map(((deals.data ?? []) as Deal[]).map((d) => [d.id, d]));
+  // only while they are on the Growth team: someone who left has no roles
+  type Creator = { id: string; email: string; full_name: string; roles: string[] | null };
+  const growthOf = new Map(((creators.data ?? []) as Creator[]).filter((u) => u.roles?.includes("growth")).map((u) => [u.id, { name: u.full_name, email: u.email }]));
   return groups
     .map((g) => {
       const first = g[0];
@@ -128,6 +135,7 @@ async function build(groups: DbDay[][]): Promise<Training[]> {
         needs: deal?.client_needs ?? null,
         contactName: g.find((d) => d.contact_name)?.contact_name ?? "",
         contactEmail: g.find((d) => d.contact_email)?.contact_email ?? "",
+        growth: growthOf.get(first.created_by ?? "") ?? null,
         days: g.map((d) => ({ date: d.date, start_time: d.start_time, end_time: d.end_time, location: d.location, meeting_link: d.meeting_link, status: d.status, trainer: d.trainers?.full_name ?? null })),
         confirmation: row("confirmation"),
         reminder: row("reminder"),
@@ -199,6 +207,9 @@ export async function approveClientEmail(t: Training, kind: ClientEmailKind, tex
   return !error;
 }
 
+// In CC: whoever approved it and the Growth member who created the training. Read when it goes out, so an email approved earlier has it too.
+const ccOf = (t: Training, sender: { email: string }) => [...new Set([sender.email, ...(t.growth ? [t.growth.email] : [])].map((e) => e.toLowerCase()))].join(", ");
+
 // Sends it once. The row is claimed first, so a second click or an overlapping run can't send it again; a failed
 // send gives the claim back.
 export async function sendClientEmail(t: Training, kind: ClientEmailKind, text: Text, sender: { id: string; email: string }): Promise<"sent" | "taken" | "failed"> {
@@ -214,7 +225,7 @@ export async function sendClientEmail(t: Training, kind: ClientEmailKind, text: 
     .filter("sent_at", before?.sent_at ? "eq" : "is", before?.sent_at ?? null)
     .select("training_key");
   if (!claimed?.length) return "taken";
-  const ok = await sendEmail(text.to, text.subject, clientEmailHtml(text.body, heading), [], { cc: sender.email, replyTo: sender.email, noRetry: true });
+  const ok = await sendEmail(text.to, text.subject, clientEmailHtml(text.body, heading), [], { cc: ccOf(t, sender), replyTo: sender.email, noRetry: true });
   if (!ok) {
     await db()
       .from("client_emails")

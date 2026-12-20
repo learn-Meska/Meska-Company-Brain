@@ -25,6 +25,7 @@ export type ConfirmationRow = {
   program: string;
   contactName: string;
   contactEmail: string;
+  growthName: string | null; // the Growth member in CC
   dates: string[];
   openDays: number;
   sendBy: string;
@@ -300,7 +301,7 @@ function EmailWindow({ row, kind, onClose }: { row: ConfirmationRow; kind: Clien
                     )}
                   </div>
                   <p className="text-xs text-muted">
-                    <b>Confirm</b>: the system sends it {s.autoOn ? `on ${short(s.autoOn)} at about 9 AM` : "right away, since its time has come"}. <b>Send now</b>: it goes out at once. You&apos;re in CC, and replies come to you.
+                    <b>Confirm</b>: the system sends it {s.autoOn ? `on ${short(s.autoOn)} at about 9 AM` : "right away, since its time has come"}. <b>Send now</b>: it goes out at once. {row.growthName ? `You and ${row.growthName} (who created the training) are` : "You're"} in CC, and replies come to you.
                   </p>
                 </>
               )}
