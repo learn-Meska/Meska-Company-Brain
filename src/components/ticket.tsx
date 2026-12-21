@@ -53,10 +53,12 @@ function FileRow({ children, meta }: { children: ReactNode; meta?: string }) {
 // One training day, for the assigned trainer (trainerView) or the Meska team.
 // canUploadAudio: Training Excellence may add the session audio (see createTeamAudioUpload).
 export async function Ticket({ b, canUpload, canUploadAudio = false, trainerView = false }: { b: BookingRow; canUpload: boolean; canUploadAudio?: boolean; trainerView?: boolean }) {
-  const [{ data: mats }, { data: skills }, deal] = await Promise.all([
+  const [{ data: mats }, { data: skills }, deal, { data: creator }] = await Promise.all([
     db().from("booking_materials").select("*").eq("booking_id", b.id).order("created_at"),
     b.skill_ids.length ? db().from("skills").select("name").in("id", b.skill_ids) : Promise.resolve({ data: [] }),
     getDealInfo(b.deal_id),
+    // who sent the request or added it to the calendar, for the Meska team
+    !trainerView && b.created_by ? db().from("app_users").select("full_name").eq("id", b.created_by).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   const all = (mats ?? []) as Material[];
   const materials = all.filter((m) => m.kind !== "brief");
@@ -108,6 +110,7 @@ export async function Ticket({ b, canUpload, canUploadAudio = false, trainerView
   ];
   // the rest of the details
   const details: [string, ReactNode][] = [
+    ...(trainerView ? [] : [["Created by", (creator as { full_name: string } | null)?.full_name ?? "—"] as [string, ReactNode]]),
     ["Trainer", b.trainers?.full_name ?? "Needs a trainer"],
     ...supportLines(b, await supportNames([b])),
     ["Slots", b.slots.map((s) => SLOT_LABEL[s]).join(" + ")],
