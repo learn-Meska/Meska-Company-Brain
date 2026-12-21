@@ -107,10 +107,11 @@ export async function Ticket({ b, canUpload, canUploadAudio = false, trainerView
     ],
     ...(b.meeting_link ? [["Zoom link", <a key="z" href={b.meeting_link} target="_blank" rel="noopener" className="text-ds-primary hover:underline">Join Zoom ↗</a>] as [string, ReactNode]] : []),
     ["Participants", deal?.participants ? String(deal.participants) : "—"],
+    // the Meska team sees who sent the request or added it to the calendar (the details list below is only shown to trainers)
+    ...(trainerView ? [] : [["Created by", (creator as { full_name: string } | null)?.full_name ?? "—"] as [string, ReactNode]]),
   ];
   // the rest of the details
   const details: [string, ReactNode][] = [
-    ...(trainerView ? [] : [["Created by", (creator as { full_name: string } | null)?.full_name ?? "—"] as [string, ReactNode]]),
     ["Trainer", b.trainers?.full_name ?? "Needs a trainer"],
     ...supportLines(b, await supportNames([b])),
     ["Slots", b.slots.map((s) => SLOT_LABEL[s]).join(" + ")],
