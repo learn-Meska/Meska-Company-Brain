@@ -5,6 +5,7 @@ import { LocationCard } from "@/components/location-card";
 import { editsLocation, whereEditable } from "@/lib/location-edit";
 import { B2CTicket, B2C_TICKET_SELECT, type B2CTicketRow } from "@/components/b2c-ticket";
 import { B2CTrainerCard } from "@/components/b2c-trainer-card";
+import { RecordSession } from "@/components/record-session";
 import { SupportCard, type SupportOption } from "@/components/support-card";
 import { can, requireUser } from "@/lib/auth";
 import { trainerStatusesFor } from "@/lib/availability";
@@ -12,6 +13,7 @@ import { b2cHelpers, b2cSupportOf } from "@/lib/b2c-assign";
 import { seesB2CTicket } from "@/lib/b2c-ticket";
 import { b2cUploadProblem, deletesB2CFiles } from "@/lib/b2c-files";
 import { fmtDateTime, hoursOverlap, isUuid, todayISO } from "@/lib/format";
+import { recordable, recordingOn, recordingWindow } from "@/lib/recording";
 import { SUPPORT, SUPPORT_ROLES, type SupportRole } from "@/lib/phase";
 import { supportNames } from "@/lib/support";
 import { db } from "@/lib/supabase";
@@ -100,6 +102,7 @@ export default async function B2CSessionPage({ params }: PageProps<"/b2c/[id]">)
       ) : (
         <Link href={`/me/calendar?m=${s.date.slice(0, 7)}`} className="text-sm text-blue hover:underline">← My calendar</Link>
       )}
+      {recordingOn(s.program) && !!me.trainer_id && me.trainer_id === s.trainer_id && recordable(s.status) && <RecordSession kind="b2c" id={s.id} {...recordingWindow(s)} />}
       <B2CTicket
         s={s}
         trainerView={!team}
