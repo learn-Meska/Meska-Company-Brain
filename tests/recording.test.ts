@@ -22,8 +22,9 @@ describe("recording a session", () => {
     expect(recordingProblem("other", s, t("15:00"))).toMatch(/assigned/);
     expect(recordingProblem(null, { ...s, trainer_id: null }, t("15:00"))).toMatch(/assigned/);
   });
-  it("needs a confirmed session", () => {
-    expect(recordingProblem("me", { ...s, status: "awaiting_trainer" }, t("15:00"))).toMatch(/Confirm/);
+  it("closes an hour after the end", () => expect(recordingWindow(s).closes).toBe(t("17:00")));
+  it("doesn't wait for the trainer to confirm, but skips cancelled sessions", () => {
+    expect(recordingProblem("me", { ...s, status: "awaiting_trainer" }, t("15:00"))).toBeNull();
     expect(recordingProblem("me", { ...s, status: "cancelled" }, t("15:00"))).toBeTruthy();
   });
   it("saves parts where session audio is looked for, and accepts only its own paths", () => {

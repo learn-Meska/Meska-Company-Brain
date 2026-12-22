@@ -4,7 +4,7 @@ import { RespondBox } from "@/components/booking-ui";
 import { RecordSession } from "@/components/record-session";
 import { Ticket } from "@/components/ticket";
 import { requireTrainer } from "@/lib/auth";
-import { recordingOn, recordingWindow } from "@/lib/recording";
+import { recordable, recordingOn, recordingWindow } from "@/lib/recording";
 import { db } from "@/lib/supabase";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 
@@ -18,7 +18,7 @@ export default async function MyBookingPage({ params }: PageProps<"/me/bookings/
     <div className="space-y-5">
       <Link href="/me/bookings" className="text-sm text-blue hover:underline">← My trainings</Link>
       {b.status === "awaiting_trainer" && <RespondBox id={b.id} />}
-      {recordingOn(b.program_name) && ["awaiting_trainer", "confirmed"].includes(b.status) && <RecordSession kind="b2b" id={b.id} {...recordingWindow(b)} confirmed={b.status === "confirmed"} />}
+      {recordingOn(b.program_name) && recordable(b.status) && <RecordSession kind="b2b" id={b.id} {...recordingWindow(b)} />}
       <Ticket b={{ ...b, approver_comment: null }} canUpload={false} trainerView />
     </div>
   );

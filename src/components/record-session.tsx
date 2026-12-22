@@ -15,7 +15,7 @@ const tick = (f: () => void) => { const t = setInterval(f, 1000); return () => c
 const useNow = () => useSyncExternalStore(tick, () => Math.floor(Date.now() / 1000) * 1000, () => 0);
 
 // Shown to the session's assigned trainer only. The Start button appears 10 minutes before the session.
-export function RecordSession({ kind, id, opens, closes, confirmed }: { kind: RecordKind; id: string; opens: number; closes: number; confirmed: boolean }) {
+export function RecordSession({ kind, id, opens, closes }: { kind: RecordKind; id: string; opens: number; closes: number }) {
   const [rec] = useState(() => new SessionRecorder(kind, id));
   const s = useSyncExternalStore(rec.subscribe, rec.snapshot, () => IDLE);
   const now = useNow();
@@ -35,21 +35,19 @@ export function RecordSession({ kind, id, opens, closes, confirmed }: { kind: Re
               ? "Keep this page and the laptop open. You can use other tabs and apps."
               : now < opens
                 ? `The Start button appears here at ${at(opens)}, ${OPENS_BEFORE_MIN} minutes before the session.`
-                : !confirmed
-                  ? "Confirm the session first, then you can record it."
-                  : open
-                    ? "Connect the microphone to the laptop and tell the participants the session is recorded. The audio is added to this session on its own."
-                    : "The recording time for this session has ended."}
+                : open
+                  ? "Connect the microphone to the laptop and tell the participants the session is recorded. The audio is added to this session on its own."
+                  : "The recording time for this session has ended."}
           </p>
         </div>
         {s.on ? (
           <button className="btn-danger" onClick={() => rec.stop()}>Stop recording</button>
-        ) : open && confirmed && s.ready ? (
+        ) : open && s.ready ? (
           <button className="btn" disabled={s.busy} onClick={() => void rec.start()}>{s.busy ? "Allow the microphone…" : s.problem || s.sent || s.waiting ? "Resume recording" : "Start recording"}</button>
         ) : null}
       </div>
-      {open && confirmed && !s.ready && <p className="mt-3 text-sm text-warn">This session is open in another tab. Record from that tab, or close it.</p>}
-      {(s.on || (open && confirmed)) && s.mics.length > 0 && (
+      {open && !s.ready && <p className="mt-3 text-sm text-warn">This session is open in another tab. Record from that tab, or close it.</p>}
+      {(s.on || open) && s.mics.length > 0 && (
         <label className="mt-4 flex flex-wrap items-center gap-2 text-sm text-ds-text">
           Microphone
           <select className="input w-auto max-w-full" value={s.mic} onChange={(e) => void rec.chooseMic(e.target.value)}>

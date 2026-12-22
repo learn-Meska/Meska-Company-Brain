@@ -9,20 +9,21 @@ export const isRecordKind = (v: unknown): v is RecordKind => v === "b2b" || v ==
 export const recordingOn = (programName: string) => /^qa\b/i.test(programName.trim());
 
 export const OPENS_BEFORE_MIN = 10;
-// A session that runs late, or a laptop that slept near the end, can still be recorded for a while after the end time.
-const CLOSES_AFTER_MIN = 180;
+// A session that runs late, or a laptop that slept near the end, can still be recorded for an hour after the end time.
+const CLOSES_AFTER_MIN = 60;
+// Trainers often teach without pressing Confirm, so an assigned session is enough.
+export const recordable = (status: string) => status === "confirmed" || status === "awaiting_trainer";
 
 type Slot = { date: string; start_time: string; end_time: string };
 export function recordingWindow(s: Slot) {
   return { opens: cairoStart(s.date, s.start_time).getTime() - OPENS_BEFORE_MIN * 60_000, closes: cairoStart(s.date, s.end_time).getTime() + CLOSES_AFTER_MIN * 60_000 };
 }
 
-// Only the session's assigned trainer records it, confirmed, from 10 minutes before the start. A part recorded in time
+// Only the session's assigned trainer records it, confirmed or not, from 10 minutes before the start. A part recorded in time
 // may arrive later (no internet, laptop closed), so sending has no end.
 export function recordingProblem(trainerId: string | null, s: Slot & { trainer_id: string | null; status: string }, now = Date.now()): string | null {
   if (!trainerId || trainerId !== s.trainer_id) return "Only the trainer assigned to this session can record it.";
-  if (s.status === "awaiting_trainer") return "Confirm the session first, then you can record it.";
-  if (s.status !== "confirmed") return "This session can't be recorded.";
+  if (!recordable(s.status)) return "This session can't be recorded.";
   if (now < recordingWindow(s).opens) return `Recording opens ${OPENS_BEFORE_MIN} minutes before the session.`;
   return null;
 }
