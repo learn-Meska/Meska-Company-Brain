@@ -43,14 +43,14 @@ export function RecordSession({ kind, id, opens, closes }: { kind: RecordKind; i
         {s.on ? (
           <button className="btn-danger" onClick={() => rec.stop()}>Stop recording</button>
         ) : open && s.ready ? (
-          <button className="btn" disabled={s.busy} onClick={() => void rec.start()}>{s.busy ? "Allow the microphone…" : s.problem || s.sent || s.waiting ? "Resume recording" : "Start recording"}</button>
+          <button className="btn" disabled={s.busy} onClick={() => void rec.start()}>{s.busy ? "Allow the microphone…" : s.problem || (s.waiting && !s.stopped) ? "Resume recording" : s.sent || s.waiting ? "Record more" : "Start recording"}</button>
         ) : null}
       </div>
       {open && !s.ready && <p className="mt-3 text-sm text-warn">This session is open in another tab. Record from that tab, or close it.</p>}
       {(s.on || open) && s.mics.length > 0 && (
         <label className="mt-4 flex flex-wrap items-center gap-2 text-sm text-ds-text">
           Microphone
-          <select className="input w-auto max-w-full" value={s.mic} onChange={(e) => void rec.chooseMic(e.target.value)}>
+          <select className="input w-auto max-w-full" value={s.mic} disabled={s.busy} onChange={(e) => void rec.chooseMic(e.target.value)}>
             {s.mics.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
         </label>
@@ -67,8 +67,10 @@ export function RecordSession({ kind, id, opens, closes }: { kind: RecordKind; i
           {s.waiting > 0
             ? s.uploadError
               ? <>Not in the system yet: {s.uploadError} It tries again on its own while this page is open. <button className="text-blue hover:underline" onClick={() => void rec.download()}>Save a copy on this laptop</button></>
-              : "Adding the audio to the session… Keep this page open."
-            : "The audio recorded so far is saved on this session."}
+              : "Saving the audio on this session… Keep this page open."
+            : s.on
+              ? "The audio recorded so far is saved on this session."
+              : <span className="font-medium text-good">✓ Saved. The recording is on this session, under its files.</span>}
         </p>
       )}
     </section>
