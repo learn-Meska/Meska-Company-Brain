@@ -9,7 +9,8 @@ import { uploadResumable } from "./resumable-upload";
 // own storage, so a part cut short by sleep, a crash or a closed page is still there, and is sent when the page opens again.
 const PART_MS = 15 * 60_000;
 const PIECE_MS = 5_000;
-const RETRY_MS = 20_000;
+// Wi-Fi often needs a few seconds after the laptop wakes, so the first tries come quickly.
+const RETRY_MS = [2_000, 4_000, 8_000, 15_000];
 const MIC_KEY = "meska-recording-mic";
 
 type Part = { id: string; session: string; from: number; to: number; mime: string; path?: string };
@@ -22,12 +23,13 @@ export type RecorderState = {
   quiet: boolean; // nothing heard for a while
   mic: string;
   mics: { id: string; label: string }[];
+  stopped: boolean; // the trainer pressed Stop
   problem: string | null; // why it stopped or couldn't start
   waiting: number; // parts not yet in the system
   sent: number;
   uploadError: string | null;
 };
-export const IDLE: RecorderState = { ready: false, on: false, busy: false, since: 0, level: 0, quiet: false, mic: "", mics: [], problem: null, waiting: 0, sent: 0, uploadError: null };
+export const IDLE: RecorderState = { ready: false, on: false, busy: false, since: 0, level: 0, quiet: false, mic: "", mics: [], stopped: false, problem: null, waiting: 0, sent: 0, uploadError: null };
 
 /* ---------- The browser's own storage ---------- */
 const wrap = <T,>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -54,12 +56,15 @@ async function dropPart(id: string) {
   for (const k of keys) t.objectStore("pieces").delete(k);
 }
 
+const OFFLINE = "No connection right now.";
+
 const micProblem = (e: unknown) => {
   const name = e instanceof DOMException ? e.name : "";
-  if (name === "NotAllowedError") return "The browser isn't allowed to use the microphone. Allow it from the icon beside the address bar, then press Start again.";
-  if (name === "NotFoundError" || name === "OverconstrainedError") return "No microphone was found. Connect it to the laptop, then press Start again.";
-  if (name === "NotReadableError") return "Another app is holding the microphone. Close it, then press Start again.";
-  return "The recording couldn't start. Check the microphone, then press Start again.";
+  if (name === "NotAllowedError") return "The browser isn't allowed to use the microphone. Allow it from the icon beside the address bar, then try again.";
+  if (name === "OverconstrainedError") return "The chosen microphone couldn't be used. Reconnect it, or choose another one.";
+  if (name === "NotFoundError") return "No microphone was found. Connect it to the laptop, then try again.";
+  if (name === "NotReadableError") return "The microphone couldn't be opened. Close other apps that use it or reconnect it, then try again.";
+  return "The microphone couldn't be opened. Check it, then try again.";
 };
 
 export class SessionRecorder {
@@ -74,6 +79,7 @@ export class SessionRecorder {
   private meter: ReturnType<typeof setInterval> | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private sending = false;
+  private failures = 0;
   private writes = new Map<string, Promise<unknown>>(); // sound still being written, by part
   private closers: (() => void)[] = [];
   private lock: WakeLockSentinel | null = null;
@@ -98,7 +104,7 @@ export class SessionRecorder {
     }).catch(() => {});
     const on = (t: EventTarget, name: string, f: (e: Event) => void, o?: boolean) => { t.addEventListener(name, f, o); this.closers.push(() => t.removeEventListener(name, f, o)); };
     on(window, "online", () => void this.send());
-    on(document, "visibilitychange", () => { if (document.visibilityState === "visible") { this.checkAwake(); if (this.state.on) void this.keepScreenOn(); } });
+    on(document, "visibilitychange", () => { if (document.visibilityState === "visible") { this.checkAwake(); if (this.state.on) void this.keepScreenOn(); void this.send(); } });
     on(window, "beforeunload", (e) => { if (this.state.on || this.state.waiting) e.preventDefault(); });
     // While recording, a link on this page opens in a new tab: leaving the page would stop the recording.
     on(document, "click", (e) => {
@@ -125,12 +131,43 @@ export class SessionRecorder {
     this.set({ mics, mic: mics.some((m) => m.id === saved) ? saved : (mics[0]?.id ?? "") });
   }
 
+  // While recording, the new microphone is opened first: if it can't be, the recording carries on with the old one.
   async chooseMic(id: string) {
-    localStorage.setItem(MIC_KEY, id);
-    const again = this.state.on;
-    if (again) this.halt(null);
-    this.set({ mic: id });
-    if (again) await this.start();
+    if (this.state.busy) return;
+    if (!this.state.on) {
+      localStorage.setItem(MIC_KEY, id);
+      this.set({ mic: id, problem: null });
+      return;
+    }
+    this.set({ busy: true, problem: null });
+    try {
+      const stream = await this.openMic(id);
+      if (!this.state.on) { stream.getTracks().forEach((t) => t.stop()); this.set({ busy: false }); return; } // stopped meanwhile
+      const old = this.rec;
+      const { stream: oldStream, audio: oldAudio, meter: oldMeter } = this;
+      this.use(stream);
+      if (old && old.state !== "inactive") old.stop();
+      oldStream?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+      if (oldMeter) clearInterval(oldMeter);
+      void oldAudio?.close().catch(() => {});
+      localStorage.setItem(MIC_KEY, id);
+      this.set({ busy: false, mic: id, quiet: false });
+    } catch (e) {
+      this.set({ busy: false, problem: `${micProblem(e)} Still recording with the previous one.` });
+    }
+  }
+
+  // "exact": the browser must use the chosen microphone or fail. As a mere preference, Chrome could quietly pick the
+  // built-in one when it matched the other settings better.
+  private openMic(id: string) {
+    return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true, ...(id ? { deviceId: { exact: id } } : {}) } });
+  }
+
+  private use(stream: MediaStream) {
+    this.stream = stream;
+    stream.getAudioTracks()[0].onended = () => this.halt("The microphone was disconnected, so the recording stopped. Check it, then press Resume recording.");
+    this.newPart();
+    this.listen(stream);
   }
 
   async start() {
@@ -141,17 +178,12 @@ export class SessionRecorder {
         this.set({ busy: false, problem: "This browser can't record. Open the page in Chrome." });
         return;
       }
-      const sound = { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true };
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...sound, ...(this.state.mic ? { deviceId: { ideal: this.state.mic } } : {}) } });
+      const stream = await this.openMic(this.state.mic);
       if (!this.state.ready) { stream.getTracks().forEach((t) => t.stop()); return; } // the page closed meanwhile
-      this.stream = stream;
-      const track = stream.getAudioTracks()[0];
-      track.onended = () => this.halt("The microphone was disconnected, so the recording stopped. Check it, then press Resume recording.");
-      const used = track.getSettings().deviceId;
+      this.use(stream);
+      const used = stream.getAudioTracks()[0].getSettings().deviceId;
       if (used) this.state = { ...this.state, mic: used };
-      this.newPart();
-      this.listen(stream);
-      this.set({ on: true, busy: false, since: Date.now(), quiet: false });
+      this.set({ on: true, stopped: false, busy: false, since: Date.now(), quiet: false });
       void this.listMics();
       void this.keepScreenOn();
     } catch (e) {
@@ -160,7 +192,7 @@ export class SessionRecorder {
     }
   }
 
-  stop() { this.halt(null); }
+  stop() { this.halt(null); this.set({ stopped: true }); }
 
   // Starts the next part. It starts before the last one ends, so no words are lost between them.
   private newPart() {
@@ -254,17 +286,22 @@ export class SessionRecorder {
         if (!p || !this.state.ready) break;
         const error = await this.sendPart(p);
         if (error) {
-          this.set({ uploadError: error });
-          this.retry = setTimeout(() => void this.send(), RETRY_MS);
+          // a short drop fixes itself, so it is only shown after a few tries
+          if (++this.failures > 2 || error !== OFFLINE) this.set({ uploadError: error });
+          this.later();
           break;
         }
+        this.failures = 0;
         this.set({ uploadError: null });
       }
     } catch {
-      this.retry = setTimeout(() => void this.send(), RETRY_MS);
+      this.failures++;
+      this.later();
     }
     this.sending = false;
   }
+
+  private later() { this.retry = setTimeout(() => void this.send(), RETRY_MS[Math.min(this.failures, RETRY_MS.length) - 1]); }
 
   private async sendPart(p: Part): Promise<string | null> {
     const sound = await soundOf(p);
@@ -283,7 +320,7 @@ export class SessionRecorder {
       const r = await saveRecording(this.kind, this.id, p.path, name, sound.size);
       if ("error" in r) return r.error;
     } catch {
-      return "No connection right now.";
+      return OFFLINE;
     }
     await dropPart(p.id);
     this.set({ sent: this.state.sent + 1 });
