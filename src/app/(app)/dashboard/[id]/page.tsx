@@ -138,7 +138,7 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
       <Link href="/dashboard" className="text-sm text-blue hover:underline">← Dashboard</Link>
       <PageHeader kicker={t.company ?? "Training"} title={<>{t.program}</>} actions={<span className={`badge ${STAGE_STYLE[t.stage]}`}>{STAGE_LABEL[t.stage]}</span>} />
 
-      {toRecord && <RecordSession kind="b2b" id={toRecord.id} {...recordingWindow(toRecord)} />}
+      {toRecord && <RecordSession kind="b2b" id={toRecord.id} {...recordingWindow(toRecord)} own={!!me.trainer_id && me.trainer_id === toRecord.trainer_id} />}
 
       <section className="card">
         <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">

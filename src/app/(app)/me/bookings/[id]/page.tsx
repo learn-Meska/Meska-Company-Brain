@@ -18,7 +18,7 @@ export default async function MyBookingPage({ params }: PageProps<"/me/bookings/
     <div className="space-y-5">
       <Link href="/me/bookings" className="text-sm text-blue hover:underline">← My trainings</Link>
       {b.status === "awaiting_trainer" && <RespondBox id={b.id} />}
-      {recordable(b.status) && <RecordSession kind="b2b" id={b.id} {...recordingWindow(b)} />}
+      {recordable(b.status) && <RecordSession kind="b2b" id={b.id} {...recordingWindow(b)} own />}
       <Ticket b={{ ...b, approver_comment: null }} canUpload={false} trainerView />
     </div>
   );
