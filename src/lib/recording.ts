@@ -4,6 +4,10 @@ import { cairoStart } from "./format";
 export type RecordKind = "b2b" | "b2c";
 export const isRecordKind = (v: unknown): v is RecordKind => v === "b2b" || v === "b2c";
 
+// On trial since 22 Dec 2026: only trainings whose name starts with "QA" can be recorded, until Amr has tried it with a
+// real microphone. To open it to every session, make this return true.
+export const recordingOn = (programName: string) => /^qa\b/i.test(programName.trim());
+
 export const OPENS_BEFORE_MIN = 10;
 // A session that runs late, or a laptop that slept near the end, can still be recorded for a while after the end time.
 const CLOSES_AFTER_MIN = 180;

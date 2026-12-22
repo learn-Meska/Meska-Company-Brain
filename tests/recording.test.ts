@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recordingName, recordingPath, recordingProblem, recordingWindow, validRecordingPath, wasAsleep } from "@/lib/recording";
+import { recordingName, recordingOn, recordingPath, recordingProblem, recordingWindow, validRecordingPath, wasAsleep } from "@/lib/recording";
 import { isAudioPath } from "@/lib/files";
 
 // 5 PM in Cairo in December is 3 PM UTC
@@ -7,6 +7,11 @@ const s = { date: "2026-12-22", start_time: "17:00:00", end_time: "18:00:00", tr
 const t = (hm: string) => Date.parse(`2026-12-22T${hm}:00Z`);
 
 describe("recording a session", () => {
+  it("is on trial for QA trainings only", () => {
+    expect(recordingOn("QA Demo - Session recording")).toBe(true);
+    expect(recordingOn("Qatar Airways")).toBe(false);
+    expect(recordingOn("EG Bank")).toBe(false);
+  });
   it("opens 10 minutes before the start, Cairo time", () => {
     expect(recordingWindow(s).opens).toBe(t("14:50"));
     expect(recordingProblem("me", s, t("14:49"))).toMatch(/10 minutes/);

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireTrainer } from "@/lib/auth";
 import { isUuid } from "@/lib/format";
 import { audit } from "@/lib/notify";
-import { isRecordKind, recordingFolder, recordingPath, recordingProblem, validRecordingPath, type RecordKind } from "@/lib/recording";
+import { isRecordKind, recordingOn, recordingFolder, recordingPath, recordingProblem, validRecordingPath, type RecordKind } from "@/lib/recording";
 import { db } from "@/lib/supabase";
 
 // The parts of a recording made on a session's page (src/lib/session-recorder.ts). Each export checks again that
@@ -25,6 +25,7 @@ async function mine(kind: string, id: string) {
     if (b) s = { ...b, title: `${b.program} ${b.cohort} - ${b.session}` };
   }
   if (!s) return { error: "Session not found." } as const;
+  if (!recordingOn(s.title)) return { error: "This session can't be recorded yet." } as const;
   const no = recordingProblem(me.trainer_id, s);
   return no ? ({ error: no } as const) : ({ me, s, kind: kind as RecordKind } as const);
 }

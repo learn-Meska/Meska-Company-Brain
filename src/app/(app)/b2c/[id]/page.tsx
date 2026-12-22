@@ -13,7 +13,7 @@ import { b2cHelpers, b2cSupportOf } from "@/lib/b2c-assign";
 import { seesB2CTicket } from "@/lib/b2c-ticket";
 import { b2cUploadProblem, deletesB2CFiles } from "@/lib/b2c-files";
 import { fmtDateTime, hoursOverlap, isUuid, todayISO } from "@/lib/format";
-import { recordingWindow } from "@/lib/recording";
+import { recordingOn, recordingWindow } from "@/lib/recording";
 import { SUPPORT, SUPPORT_ROLES, type SupportRole } from "@/lib/phase";
 import { supportNames } from "@/lib/support";
 import { db } from "@/lib/supabase";
@@ -102,7 +102,7 @@ export default async function B2CSessionPage({ params }: PageProps<"/b2c/[id]">)
       ) : (
         <Link href={`/me/calendar?m=${s.date.slice(0, 7)}`} className="text-sm text-blue hover:underline">← My calendar</Link>
       )}
-      {!!me.trainer_id && me.trainer_id === s.trainer_id && ["awaiting_trainer", "confirmed"].includes(s.status) && <RecordSession kind="b2c" id={s.id} {...recordingWindow(s)} confirmed={s.status === "confirmed"} />}
+      {recordingOn(s.program) && !!me.trainer_id && me.trainer_id === s.trainer_id && ["awaiting_trainer", "confirmed"].includes(s.status) && <RecordSession kind="b2c" id={s.id} {...recordingWindow(s)} confirmed={s.status === "confirmed"} />}
       <B2CTicket
         s={s}
         trainerView={!team}
