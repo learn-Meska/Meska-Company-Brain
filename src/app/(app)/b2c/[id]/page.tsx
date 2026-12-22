@@ -102,7 +102,7 @@ export default async function B2CSessionPage({ params }: PageProps<"/b2c/[id]">)
       ) : (
         <Link href={`/me/calendar?m=${s.date.slice(0, 7)}`} className="text-sm text-blue hover:underline">← My calendar</Link>
       )}
-      {mayRecord({ trainer_id: me.trainer_id, admin: me.role === "admin" }, s.trainer_id) && recordable(s.status) && <RecordSession kind="b2c" id={s.id} {...recordingWindow(s)} />}
+      {mayRecord({ trainer_id: me.trainer_id, admin: me.role === "admin" }, s.trainer_id) && recordable(s.status) && <RecordSession kind="b2c" id={s.id} {...recordingWindow(s)} own={!!me.trainer_id && me.trainer_id === s.trainer_id} />}
       <B2CTicket
         s={s}
         trainerView={!team}

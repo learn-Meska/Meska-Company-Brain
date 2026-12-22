@@ -96,7 +96,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
     <div className="space-y-5">
       {can(me, "te.dashboard") ? <Link href={`/dashboard/${b.id}`} className="text-sm text-blue hover:underline">← Dashboard</Link> : <Link href="/bookings" className="text-sm text-blue hover:underline">← Bookings</Link>}
       {requested && <p className="rounded-xl bg-good-bg px-4 py-3 text-sm text-good">{b.trainer_id ? "Request sent. The trainer was emailed to confirm and Training Excellence was notified." : "Request sent. Training Excellence was notified and will assign the trainer. You'll be told when they do."}</p>}
-      {me.role === "admin" && recordable(b.status) && <RecordSession kind="b2b" id={b.id} {...recordingWindow(b)} />}
+      {me.role === "admin" && recordable(b.status) && <RecordSession kind="b2b" id={b.id} {...recordingWindow(b)} own={!!me.trainer_id && me.trainer_id === b.trainer_id} />}
       <ChangeRequestBanner bookingId={b.id} data={changes} viewer={viewer} />
       {b.status === "needs_trainer" && canBook(me) && (
         <section className="card border-2 border-[#F4A9C4]">

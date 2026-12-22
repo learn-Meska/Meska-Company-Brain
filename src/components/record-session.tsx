@@ -14,8 +14,9 @@ const length = (ms: number) => {
 const tick = (f: () => void) => { const t = setInterval(f, 1000); return () => clearInterval(t); };
 const useNow = () => useSyncExternalStore(tick, () => Math.floor(Date.now() / 1000) * 1000, () => 0);
 
-// Shown to the session's assigned trainer and to admins. The Start button appears 10 minutes before the session.
-export function RecordSession({ kind, id, opens, closes }: { kind: RecordKind; id: string; opens: number; closes: number }) {
+// Shown to the session's assigned trainer and to admins. The audio should hold the trainer's voice only, so the trainer
+// (`own`) records just their microphone; the computer's sound, with everyone on Zoom, is offered to an admin only. The Start button appears 10 minutes before the session.
+export function RecordSession({ kind, id, opens, closes, own }: { kind: RecordKind; id: string; opens: number; closes: number; own: boolean }) {
   const [rec] = useState(() => new SessionRecorder(kind, id));
   const s = useSyncExternalStore(rec.subscribe, rec.snapshot, () => IDLE);
   const now = useNow();
@@ -36,7 +37,7 @@ export function RecordSession({ kind, id, opens, closes }: { kind: RecordKind; i
               : now < opens
                 ? `The Start button appears here at ${at(opens)}, ${OPENS_BEFORE_MIN} minutes before the session.`
                 : open
-                  ? "Connect the microphone to the laptop and tell the participants the session is recorded. The audio is added to this session on its own."
+                  ? `Connect the microphone to the laptop and tell the participants the session is recorded. The audio is added to this session on its own.${own ? " Online session? Wear headphones, so only your voice is recorded." : ""}`
                   : "The recording time for this session has ended."}
           </p>
         </div>
@@ -55,11 +56,11 @@ export function RecordSession({ kind, id, opens, closes }: { kind: RecordKind; i
           </select>
         </label>
       )}
-      {(s.on || (open && s.ready)) && "getDisplayMedia" in (navigator.mediaDevices ?? {}) && (
+      {(!own || s.sound) && (s.on || (open && s.ready)) && "getDisplayMedia" in (navigator.mediaDevices ?? {}) && (
         <div className="mt-3 text-sm text-ds-text">
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-0.5" checked={s.sound} disabled={s.busy} onChange={(e) => void rec.chooseSound(e.target.checked)} />
-            <span>Also record the computer&apos;s sound. Tick this for an online session, or the people on Zoom won&apos;t be in the recording.</span>
+            <span>Also record the computer&apos;s sound: the trainer and everyone else on Zoom. For the trainer&apos;s voice only, the trainer should record from their own laptop.</span>
           </label>
           {s.sound && !s.on && <p className="mt-1 pl-6">After you press the button, choose <b>Entire screen</b> and turn on the switch that shares the audio. Only the sound is recorded, not the screen. Wear headphones so voices aren&apos;t recorded twice.</p>}
         </div>
