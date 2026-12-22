@@ -4,7 +4,7 @@ import { createRecordingUpload, saveRecording } from "@/app/(app)/me/recording-a
 import { recordingExt, recordingName, wasAsleep, type RecordKind } from "./recording";
 import { uploadResumable } from "./resumable-upload";
 
-// Records the microphone on a session's page and sends it to the system while the session runs.
+// Records the microphone, and the laptop's own sound when asked, on a session's page and sends it to the system while the session runs.
 // The recording is cut into parts, each a complete file. Every few seconds the sound is also written to the browser's
 // own storage, so a part cut short by sleep, a crash or a closed page is still there, and is sent when the page opens again.
 const PART_MS = 15 * 60_000;
@@ -24,12 +24,13 @@ export type RecorderState = {
   mic: string;
   mics: { id: string; label: string }[];
   stopped: boolean; // the trainer pressed Stop
+  sound: boolean; // also record what the laptop plays
   problem: string | null; // why it stopped or couldn't start
   waiting: number; // parts not yet in the system
   sent: number;
   uploadError: string | null;
 };
-export const IDLE: RecorderState = { ready: false, on: false, busy: false, since: 0, level: 0, quiet: false, mic: "", mics: [], stopped: false, problem: null, waiting: 0, sent: 0, uploadError: null };
+export const IDLE: RecorderState = { ready: false, on: false, busy: false, since: 0, level: 0, quiet: false, mic: "", mics: [], stopped: false, sound: false, problem: null, waiting: 0, sent: 0, uploadError: null };
 
 /* ---------- The browser's own storage ---------- */
 const wrap = <T,>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -67,11 +68,22 @@ const micProblem = (e: unknown) => {
   return "The microphone couldn't be opened. Check it, then try again.";
 };
 
+class NoSound extends Error {}
+const soundProblem = (e: unknown) => {
+  if (e instanceof NoSound) return "The computer's sound wasn't included. Try again: choose Entire screen and turn on the switch that shares the audio.";
+  if (e instanceof DOMException && e.name === "NotAllowedError" && /system/i.test(e.message)) return "The Mac doesn't let the browser record the computer's sound. Allow it in System Settings, Privacy & Security, Screen & System Audio Recording, then reopen the browser.";
+  return "The computer's sound wasn't shared. Try again, or untick the box to record the microphone only.";
+};
+
+const end = (s: MediaStream) => s.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+
 export class SessionRecorder {
   private state = IDLE;
   private listeners = new Set<() => void>();
   private key: string;
   private stream: MediaStream | null = null;
+  private sound: MediaStream | null = null; // the shared screen, for its sound
+  private source: MediaStream | null = null; // what is recorded: the microphone, or both mixed
   private rec: MediaRecorder | null = null;
   private part: Part | null = null;
   private lastPiece = 0;
@@ -97,7 +109,7 @@ export class SessionRecorder {
     const gone = new AbortController();
     // One tab at a time per session, so two tabs never record or send the same thing.
     void navigator.locks.request(`meska-recording:${this.key}`, { signal: gone.signal }, () => {
-      this.set({ ready: true });
+      this.set({ ready: true, sound: !!sessionStorage.getItem(`meska-recording-sound:${this.key}`) });
       void this.listMics();
       void this.send();
       return new Promise<void>((done) => gone.signal.addEventListener("abort", () => done()));
@@ -142,19 +154,37 @@ export class SessionRecorder {
     this.set({ busy: true, problem: null });
     try {
       const stream = await this.openMic(id);
-      if (!this.state.on) { stream.getTracks().forEach((t) => t.stop()); this.set({ busy: false }); return; } // stopped meanwhile
-      const old = this.rec;
-      const { stream: oldStream, audio: oldAudio, meter: oldMeter } = this;
-      this.use(stream);
-      if (old && old.state !== "inactive") old.stop();
-      oldStream?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
-      if (oldMeter) clearInterval(oldMeter);
-      void oldAudio?.close().catch(() => {});
+      if (!this.state.on) { end(stream); this.set({ busy: false }); return; } // stopped meanwhile
+      this.swap(stream, this.sound);
       localStorage.setItem(MIC_KEY, id);
       this.set({ busy: false, mic: id, quiet: false });
     } catch (e) {
       this.set({ busy: false, problem: `${micProblem(e)} Still recording with the previous one.` });
     }
+  }
+
+  // Also record what the laptop plays, e.g. the other people on Zoom.
+  async chooseSound(want: boolean) {
+    if (this.state.busy) return;
+    if (!this.state.on) { this.keepSound(want); this.set({ problem: null }); return; }
+    if (!want) { this.keepSound(false); this.swap(this.stream!, null); return; }
+    this.set({ busy: true, problem: null });
+    try {
+      const sound = await this.openSound();
+      if (!this.state.on) { end(sound); this.set({ busy: false }); return; }
+      this.keepSound(true);
+      this.swap(this.stream!, sound);
+      this.set({ busy: false, quiet: false });
+    } catch (e) {
+      this.set({ busy: false, problem: `${soundProblem(e)} Still recording the microphone.` });
+    }
+  }
+
+  // Remembered for this tab, so Resume after a reload asks for the sound again.
+  private keepSound(sound: boolean) {
+    if (sound) sessionStorage.setItem(`meska-recording-sound:${this.key}`, "1");
+    else sessionStorage.removeItem(`meska-recording-sound:${this.key}`);
+    this.set({ sound });
   }
 
   // "exact": the browser must use the chosen microphone or fail. As a mere preference, Chrome could quietly pick the
@@ -163,30 +193,74 @@ export class SessionRecorder {
     return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true, ...(id ? { deviceId: { exact: id } } : {}) } });
   }
 
-  private use(stream: MediaStream) {
+  // The browser only gives the laptop's sound together with a shared screen. The picture is never recorded or sent.
+  private async openSound() {
+    const options = { video: { displaySurface: "monitor", frameRate: 1 }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, systemAudio: "include", windowAudio: "system", monitorTypeSurfaces: "include" };
+    const s = await navigator.mediaDevices.getDisplayMedia(options as DisplayMediaStreamOptions);
+    if (s.getAudioTracks().length) return s;
+    end(s);
+    throw new NoSound();
+  }
+
+  private soundLost() {
+    this.checkAwake();
+    if (!this.state.on || !this.stream) return; // it was a sleep: Resume asks for the sound again
+    this.keepSound(false);
+    this.swap(this.stream, null);
+    this.set({ problem: "The computer's sound is no longer shared, so only the microphone is recorded now. Tick the box to share it again." });
+  }
+
+  private use(stream: MediaStream, sound: MediaStream | null) {
     this.stream = stream;
+    this.sound = sound;
+    this.audio = new AudioContext();
     stream.getAudioTracks()[0].onended = () => this.halt("The microphone was disconnected, so the recording stopped. Check it, then press Resume recording.");
+    this.source = stream;
+    if (sound) {
+      sound.getAudioTracks()[0].onended = () => this.soundLost();
+      const mix = this.audio.createMediaStreamDestination();
+      this.audio.createMediaStreamSource(stream).connect(mix);
+      this.audio.createMediaStreamSource(sound).connect(mix);
+      this.source = mix.stream;
+    }
     this.newPart();
-    this.listen(stream);
+    this.listen(this.source);
+  }
+
+  // Changes what is recorded without a gap: the new part starts before the old one ends.
+  private swap(stream: MediaStream, sound: MediaStream | null) {
+    const { rec, audio, meter } = this;
+    const old = [this.stream, this.sound];
+    this.use(stream, sound);
+    if (rec && rec.state !== "inactive") rec.stop();
+    if (meter) clearInterval(meter);
+    void audio?.close().catch(() => {});
+    for (const s of old) if (s && s !== stream && s !== sound) end(s);
   }
 
   async start() {
     if (this.state.on || this.state.busy || !this.state.ready) return;
     this.set({ busy: true, problem: null });
+    let sound: MediaStream | null = null;
     try {
       if (!navigator.mediaDevices || typeof MediaRecorder === "undefined") {
         this.set({ busy: false, problem: "This browser can't record. Open the page in Chrome." });
         return;
       }
+      // first, while the click still counts: the browser only offers sharing right after one
+      if (this.state.sound) {
+        try { sound = await this.openSound(); } catch (e) { this.set({ busy: false, problem: soundProblem(e) }); return; }
+      }
       const stream = await this.openMic(this.state.mic);
-      if (!this.state.ready) { stream.getTracks().forEach((t) => t.stop()); return; } // the page closed meanwhile
-      this.use(stream);
+      if (!this.state.ready) { end(stream); if (sound) end(sound); return; } // the page closed meanwhile
+      this.use(stream, sound);
       const used = stream.getAudioTracks()[0].getSettings().deviceId;
       if (used) this.state = { ...this.state, mic: used };
       this.set({ on: true, stopped: false, busy: false, since: Date.now(), quiet: false });
       void this.listMics();
       void this.keepScreenOn();
     } catch (e) {
+      if (sound) end(sound);
       this.release();
       this.set({ busy: false, on: false, problem: micProblem(e) });
     }
@@ -197,7 +271,7 @@ export class SessionRecorder {
   // Starts the next part. It starts before the last one ends, so no words are lost between them.
   private newPart() {
     const mime = ["audio/webm;codecs=opus", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
-    const rec = new MediaRecorder(this.stream!, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 48_000 });
+    const rec = new MediaRecorder(this.source!, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 48_000 });
     const part: Part = { id: crypto.randomUUID(), session: this.key, from: Date.now(), to: Date.now(), mime: rec.mimeType || mime || "audio/webm" };
     const write = (f: () => Promise<unknown>) => this.writes.set(part.id, (this.writes.get(part.id) ?? Promise.resolve()).then(f).catch(() => this.set({ problem: "This laptop's storage is full, so the recording may not be saved. Free some space." })));
     write(() => putPart(part));
@@ -239,8 +313,9 @@ export class SessionRecorder {
   }
 
   private release() {
-    this.stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
-    this.stream = null;
+    if (this.stream) end(this.stream);
+    if (this.sound) end(this.sound);
+    this.stream = this.sound = this.source = null;
     if (this.meter) clearInterval(this.meter);
     this.meter = null;
     void this.audio?.close().catch(() => {});
@@ -251,13 +326,14 @@ export class SessionRecorder {
 
   // The sound meter, and the check that the laptop hasn't slept.
   private listen(stream: MediaStream) {
-    this.audio = new AudioContext();
-    const a = this.audio.createAnalyser();
+    const audio = this.audio!;
+    const a = audio.createAnalyser();
     a.fftSize = 2048;
-    this.audio.createMediaStreamSource(stream).connect(a);
+    audio.createMediaStreamSource(stream).connect(a);
     const buf = new Float32Array(a.fftSize);
     let heard = Date.now();
     this.meter = setInterval(() => {
+      if (audio.state !== "running" && audio.state !== "closed") void audio.resume().catch(() => {}); // e.g. after a short sleep
       a.getFloatTimeDomainData(buf);
       const peak = buf.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
       if (peak > 0.01) heard = Date.now();
