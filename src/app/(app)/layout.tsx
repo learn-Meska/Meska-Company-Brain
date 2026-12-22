@@ -46,7 +46,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Staff who also deliver trainings (e.g. the L&D director) get the trainer pages too.
   if (u.trainer_id && (u.role === u.real_role || u.role === "trainer")) {
     const p = u.role === "trainer" ? "My" : "My trainer";
-    items.push({ href: "/me", label: `${p} profile` }, { href: "/me/calendar", label: "My calendar" }, { href: "/me/availability", label: "My availability" }, { href: "/me/bookings", label: "My trainings" }, { href: "/me/compensation", label: "My compensation" });
+    items.push({ href: "/me", label: `${p} profile` }, { href: "/me/calendar", label: "My calendar" }, { href: "/me/all-trainings", label: "All trainings calendar" }, { href: "/me/availability", label: "My availability" }, { href: "/me/bookings", label: "My trainings" }, { href: "/me/compensation", label: "My compensation" });
   }
   // Everyone asks for features here; the managers open on the dashboard of all requests (not while previewing another view).
   const allRequests = u.role === u.real_role && (await managesFeatureRequests(u));

@@ -1,50 +1,21 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
 import { siteUrl } from "@/lib/email";
 import { B2C_CARD_SELECT, MonthCalendar, monthGrid, type B2CCard } from "@/components/month-calendar";
+import { TrainingsSwitch } from "@/components/trainings-switch";
 import { requireTrainer } from "@/lib/auth";
 import { db } from "@/lib/supabase";
 import { b2cHref } from "@/lib/b2c-ticket";
 import { trainerTitle } from "@/lib/format";
 import { SUPPORT } from "@/lib/phase";
-import { GLANCE_BOOKING_SELECT, GLANCE_BOOKING_STATUSES, GLANCE_SESSION_SELECT, glanceCards, type GlanceBooking, type GlanceSession } from "@/lib/all-trainings";
 import { supportFilter, supportNames, supportRole } from "@/lib/support";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
-
-// "My trainings" (their own, which open) or "All trainings" (everyone's, to look at only)
-function ViewSwitch({ all, month }: { all: boolean; month: string }) {
-  const cls = (on: boolean) => `${on ? "btn" : "btn-quiet"} btn-sm`;
-  return (
-    <div className="flex gap-2">
-      <Link href={`/me/calendar?m=${month}`} aria-current={all ? undefined : "page"} className={cls(!all)}>My trainings</Link>
-      <Link href={`/me/calendar?m=${month}&view=all`} aria-current={all ? "page" : undefined} className={cls(all)}>All trainings</Link>
-    </div>
-  );
-}
 
 export default async function MyCalendarPage({ searchParams }: PageProps<"/me/calendar">) {
   const me = await requireTrainer();
   const { m, view } = await searchParams;
   const grid = monthGrid(m);
-  if (view === "all") {
-    const [b2bAll, b2cAll] = await Promise.all([
-      db().from("bookings").select(GLANCE_BOOKING_SELECT).in("status", GLANCE_BOOKING_STATUSES).gte("date", grid.from).lte("date", grid.to),
-      db().from("b2c_sessions").select(GLANCE_SESSION_SELECT).neq("status", "cancelled").gte("date", grid.from).lte("date", grid.to),
-    ]);
-    return (
-      <MonthCalendar
-        grid={grid}
-        bookings={[]}
-        href={() => null}
-        title={(b) => trainerTitle(b)}
-        glance={glanceCards((b2bAll.data ?? []) as unknown as GlanceBooking[], (b2cAll.data ?? []) as unknown as GlanceSession[], me.trainer_id)}
-        notice={b2bAll.error || b2cAll.error ? "Some trainings couldn't be loaded. Refresh the page to try again." : undefined}
-        toolbar={<ViewSwitch all month={grid.month} />}
-        qs={(mo) => `/me/calendar?m=${mo}&view=all`}
-        path="/me/calendar"
-        params={{ view: "all" }}
-      />
-    );
-  }
+  // the address All trainings had at first
+  if (view === "all") redirect(`/me/all-trainings?m=${grid.month}`);
   // the trainer's own B2C sessions (matched to their profile when uploaded)
   const { data: b2c } = await db()
     .from("b2c_sessions")
@@ -78,7 +49,7 @@ export default async function MyCalendarPage({ searchParams }: PageProps<"/me/ca
   return (
     <MonthCalendar
       grid={grid}
-      toolbar={<ViewSwitch all={false} month={grid.month} />}
+      toolbar={<TrainingsSwitch all={false} month={grid.month} />}
       bookings={[...own, ...watch].sort((a, b) => a.start_time.localeCompare(b.start_time))}
       href={(b) => (helping.has(b.id) ? null : `/me/bookings/${b.id}`)}
       helping={helping}
