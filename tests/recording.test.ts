@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recordingName, recordingOn, recordingPath, recordingProblem, recordingWindow, validRecordingPath, wasAsleep } from "@/lib/recording";
+import { mayRecord, recordingName, recordingPath, recordingProblem, recordingWindow, validRecordingPath, wasAsleep } from "@/lib/recording";
 import { isAudioPath } from "@/lib/files";
 
 // 5 PM in Cairo in December is 3 PM UTC
@@ -7,25 +7,26 @@ const s = { date: "2026-12-22", start_time: "17:00:00", end_time: "18:00:00", tr
 const t = (hm: string) => Date.parse(`2026-12-22T${hm}:00Z`);
 
 describe("recording a session", () => {
-  it("is on trial for QA trainings only", () => {
-    expect(recordingOn("QA Demo - Session recording")).toBe(true);
-    expect(recordingOn("Qatar Airways")).toBe(false);
-    expect(recordingOn("EG Bank")).toBe(false);
+  it("lets the assigned trainer and admins record, nobody else", () => {
+    expect(mayRecord({ trainer_id: "me", admin: false }, "me")).toBe(true);
+    expect(mayRecord({ trainer_id: null, admin: true }, "someone")).toBe(true);
+    expect(mayRecord({ trainer_id: "me", admin: false }, "someone")).toBe(false);
+    expect(mayRecord({ trainer_id: null, admin: false }, null)).toBe(false);
   });
   it("opens 10 minutes before the start, Cairo time", () => {
     expect(recordingWindow(s).opens).toBe(t("14:50"));
-    expect(recordingProblem("me", s, t("14:49"))).toMatch(/10 minutes/);
-    expect(recordingProblem("me", s, t("14:50"))).toBeNull();
+    expect(recordingProblem({ trainer_id: "me", admin: false }, s, t("14:49"))).toMatch(/10 minutes/);
+    expect(recordingProblem({ trainer_id: "me", admin: false }, s, t("14:50"))).toBeNull();
   });
-  it("still takes a part that arrives late", () => expect(recordingProblem("me", s, t("23:00"))).toBeNull());
+  it("still takes a part that arrives late", () => expect(recordingProblem({ trainer_id: "me", admin: false }, s, t("23:00"))).toBeNull());
   it("is only for the assigned trainer", () => {
-    expect(recordingProblem("other", s, t("15:00"))).toMatch(/assigned/);
-    expect(recordingProblem(null, { ...s, trainer_id: null }, t("15:00"))).toMatch(/assigned/);
+    expect(recordingProblem({ trainer_id: "other", admin: false }, s, t("15:00"))).toMatch(/assigned/);
+    expect(recordingProblem({ trainer_id: null, admin: false }, { ...s, trainer_id: null }, t("15:00"))).toMatch(/assigned/);
   });
   it("closes an hour after the end", () => expect(recordingWindow(s).closes).toBe(t("17:00")));
   it("doesn't wait for the trainer to confirm, but skips cancelled sessions", () => {
-    expect(recordingProblem("me", { ...s, status: "awaiting_trainer" }, t("15:00"))).toBeNull();
-    expect(recordingProblem("me", { ...s, status: "cancelled" }, t("15:00"))).toBeTruthy();
+    expect(recordingProblem({ trainer_id: "me", admin: false }, { ...s, status: "awaiting_trainer" }, t("15:00"))).toBeNull();
+    expect(recordingProblem({ trainer_id: "me", admin: false }, { ...s, status: "cancelled" }, t("15:00"))).toBeTruthy();
   });
   it("saves parts where session audio is looked for, and accepts only its own paths", () => {
     for (const kind of ["b2b", "b2c"] as const) {

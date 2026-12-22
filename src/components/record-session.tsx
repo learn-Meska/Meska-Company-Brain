@@ -14,7 +14,7 @@ const length = (ms: number) => {
 const tick = (f: () => void) => { const t = setInterval(f, 1000); return () => clearInterval(t); };
 const useNow = () => useSyncExternalStore(tick, () => Math.floor(Date.now() / 1000) * 1000, () => 0);
 
-// Shown to the session's assigned trainer only. The Start button appears 10 minutes before the session.
+// Shown to the session's assigned trainer and to admins. The Start button appears 10 minutes before the session.
 export function RecordSession({ kind, id, opens, closes }: { kind: RecordKind; id: string; opens: number; closes: number }) {
   const [rec] = useState(() => new SessionRecorder(kind, id));
   const s = useSyncExternalStore(rec.subscribe, rec.snapshot, () => IDLE);

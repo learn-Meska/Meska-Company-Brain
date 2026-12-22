@@ -4,10 +4,6 @@ import { cairoStart } from "./format";
 export type RecordKind = "b2b" | "b2c";
 export const isRecordKind = (v: unknown): v is RecordKind => v === "b2b" || v === "b2c";
 
-// On trial since 22 Dec 2026: only trainings whose name starts with "QA" can be recorded, until Amr has tried it with a
-// real microphone. To open it to every session, make this return true.
-export const recordingOn = (programName: string) => /^qa\b/i.test(programName.trim());
-
 export const OPENS_BEFORE_MIN = 10;
 // A session that runs late, or a laptop that slept near the end, can still be recorded for an hour after the end time.
 const CLOSES_AFTER_MIN = 60;
@@ -19,10 +15,13 @@ export function recordingWindow(s: Slot) {
   return { opens: cairoStart(s.date, s.start_time).getTime() - OPENS_BEFORE_MIN * 60_000, closes: cairoStart(s.date, s.end_time).getTime() + CLOSES_AFTER_MIN * 60_000 };
 }
 
-// Only the session's assigned trainer records it, confirmed or not, from 10 minutes before the start. A part recorded in time
-// may arrive later (no internet, laptop closed), so sending has no end.
-export function recordingProblem(trainerId: string | null, s: Slot & { trainer_id: string | null; status: string }, now = Date.now()): string | null {
-  if (!trainerId || trainerId !== s.trainer_id) return "Only the trainer assigned to this session can record it.";
+// The session's assigned trainer, or an admin (e.g. the one hosting the online session).
+export const mayRecord = (me: { trainer_id: string | null; admin: boolean }, trainerId: string | null) => me.admin || (!!me.trainer_id && me.trainer_id === trainerId);
+
+// Confirmed or not, from 10 minutes before the start. A part recorded in time may arrive later (no internet, laptop
+// closed), so sending has no end.
+export function recordingProblem(me: { trainer_id: string | null; admin: boolean }, s: Slot & { trainer_id: string | null; status: string }, now = Date.now()): string | null {
+  if (!mayRecord(me, s.trainer_id)) return "Only the trainer assigned to this session or an admin can record it.";
   if (!recordable(s.status)) return "This session can't be recorded.";
   if (now < recordingWindow(s).opens) return `Recording opens ${OPENS_BEFORE_MIN} minutes before the session.`;
   return null;

@@ -1,18 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireTrainer } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { isUuid } from "@/lib/format";
 import { audit } from "@/lib/notify";
-import { isRecordKind, recordingOn, recordingFolder, recordingPath, recordingProblem, validRecordingPath, type RecordKind } from "@/lib/recording";
+import { isRecordKind, recordingFolder, recordingPath, recordingProblem, validRecordingPath, type RecordKind } from "@/lib/recording";
 import { db } from "@/lib/supabase";
 
 // The parts of a recording made on a session's page (src/lib/session-recorder.ts). Each export checks again that
-// the caller is the session's own trainer and that recording has opened.
+// the caller is the session's own trainer or an admin, and that recording has opened.
 type Row = { trainer_id: string | null; status: string; date: string; start_time: string; end_time: string; title: string };
 
 async function mine(kind: string, id: string) {
-  const me = await requireTrainer();
+  const me = await requireUser();
   if (!isRecordKind(kind) || !isUuid(id)) return { error: "Session not found." } as const;
   let s: Row | null = null;
   if (kind === "b2b") {
@@ -25,8 +25,8 @@ async function mine(kind: string, id: string) {
     if (b) s = { ...b, title: `${b.program} ${b.cohort} - ${b.session}` };
   }
   if (!s) return { error: "Session not found." } as const;
-  if (!recordingOn(s.title)) return { error: "This session can't be recorded yet." } as const;
-  const no = recordingProblem(me.trainer_id, s);
+  // the main role, so parts still waiting are sent after an admin switches to another view
+  const no = recordingProblem({ trainer_id: me.trainer_id, admin: me.real_role === "admin" }, s);
   return no ? ({ error: no } as const) : ({ me, s, kind: kind as RecordKind } as const);
 }
 

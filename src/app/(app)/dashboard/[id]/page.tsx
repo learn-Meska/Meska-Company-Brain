@@ -17,6 +17,8 @@ import { Form, Submit } from "@/components/form";
 import { SwapIcon, TrashIcon } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status";
+import { RecordSession } from "@/components/record-session";
+import { recordable, recordingWindow } from "@/lib/recording";
 import { can, requireAccess } from "@/lib/auth";
 import { buildTrainings, CONTENT_LABEL, isDeclined, isLive, STAGE_LABEL, type CycleDay, type CycleDeal } from "@/lib/cycle";
 import { getDealInfo } from "@/lib/deal-info";
@@ -128,10 +130,15 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
       </>
     ) : null;
 
+  // today's day of this training, which an admin can record
+  const toRecord = me.role === "admin" ? days.find((d) => d.date === today && recordable(d.status)) : undefined;
+
   return (
     <div className="space-y-5">
       <Link href="/dashboard" className="text-sm text-blue hover:underline">← Dashboard</Link>
       <PageHeader kicker={t.company ?? "Training"} title={<>{t.program}</>} actions={<span className={`badge ${STAGE_STYLE[t.stage]}`}>{STAGE_LABEL[t.stage]}</span>} />
+
+      {toRecord && <RecordSession kind="b2b" id={toRecord.id} {...recordingWindow(toRecord)} />}
 
       <section className="card">
         <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
