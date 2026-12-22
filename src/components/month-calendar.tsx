@@ -7,6 +7,7 @@ import { b2cNote, type B2CStatus } from "@/lib/b2c";
 import { SUPPORT, SUPPORT_ROLES, supportIds } from "@/lib/phase";
 import { FeedbackShare } from "@/components/feedback-share";
 import { offersB2CQr } from "@/lib/b2c-feedback";
+import type { GlanceCard } from "@/lib/all-trainings";
 
 // A B2C session uploaded on /admin/b2c (table b2c_sessions), shown beside the bookings.
 export type B2CCard = {
@@ -36,6 +37,9 @@ export const NOTE: Record<string, string> = {
   pending_approval: "bg-[#FFE0CC] border-[#F5B48C]",
   delivered: "bg-[#D5F5E1] border-[#86D3A8]",
 };
+// The look-only cards of "All trainings".
+const MINE = "bg-[#DCE8FF] border-[#2563EB]";
+const OTHERS = "bg-[#F6F9FF] border-[#C9D5EA]";
 // A day the trainer marked as delivered turns green, whatever its status.
 const noteFor = (b: BookingRow) => NOTE[b.finished_at ? "delivered" : b.status];
 
@@ -93,6 +97,7 @@ export function MonthCalendar({
   people,
   helping,
   shooting,
+  glance,
 }: {
   grid: ReturnType<typeof monthGrid>;
   bookings: BookingRow[];
@@ -125,13 +130,17 @@ export function MonthCalendar({
   helping?: Map<string, string>;
   // ids of the days and B2C sessions with a video shooting booked
   shooting?: Set<string>;
+  // "All trainings" on a trainer's calendar: look-only cards, shown instead of bookings and sessions
+  glance?: GlanceCard[];
 }) {
   const byDay = new Map<string, BookingRow[]>();
   for (const b of bookings) byDay.set(b.date, [...(byDay.get(b.date) ?? []), b]);
   const b2cByDay = new Map<string, B2CCard[]>();
   for (const x of [...sessions].sort((a, b) => a.start_time.localeCompare(b.start_time))) b2cByDay.set(x.date, [...(b2cByDay.get(x.date) ?? []), x]);
+  const glanceByDay = new Map<string, GlanceCard[]>();
+  for (const c of glance ?? []) glanceByDay.set(c.date, [...(glanceByDay.get(c.date) ?? []), c]);
   const today = todayISO();
-  const total = bookings.length + sessions.length;
+  const total = glance ? glance.length : bookings.length + sessions.length;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -151,11 +160,20 @@ export function MonthCalendar({
         </div>
       </div>
       <div className="flex flex-wrap gap-4 text-xs text-muted">
-        <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${NOTE.confirmed}`} /> Confirmed</span>
-        <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${NOTE.awaiting_trainer}`} /> Pending: waiting for the trainer to confirm</span>
-        {showTrainer && <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${NOTE.needs_trainer}`} /> Needs a trainer</span>}
-        <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${NOTE.delivered}`} /> Training delivered</span>
-        {available && <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded border border-[#86D3A8] bg-[#DDF5E7]" /> Trainer available (free slot)</span>}
+        {glance ? (
+          <>
+            <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${MINE}`} /> Yours (details in My trainings)</span>
+            <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${OTHERS}`} /> Other trainings</span>
+          </>
+        ) : (
+          <>
+            <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${NOTE.confirmed}`} /> Confirmed</span>
+            <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${NOTE.awaiting_trainer}`} /> Pending: waiting for the trainer to confirm</span>
+            {showTrainer && <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${NOTE.needs_trainer}`} /> Needs a trainer</span>}
+            <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${NOTE.delivered}`} /> Training delivered</span>
+            {available && <span className="flex items-center gap-1.5"><i className="h-3 w-3 rounded border border-[#86D3A8] bg-[#DDF5E7]" /> Trainer available (free slot)</span>}
+          </>
+        )}
         <span>{total} {total === 1 ? "training" : "trainings"} this month</span>
       </div>
       {notice && <div className="rounded-lg border border-line bg-ice px-4 py-3 text-sm text-ink">{notice}</div>}
@@ -181,6 +199,18 @@ export function MonthCalendar({
                   )}
                 </div>
                 <div className="space-y-1.5">
+                  {glanceByDay.get(date)?.map((c) => (
+                    <div key={c.id} className={`rounded-sm border px-1.5 py-1 text-center text-[10.5px] leading-tight shadow-[1px_2px_3px_rgba(0,0,0,.12)] ${c.mine ? MINE : OTHERS}`}>
+                      <div className="mb-0.5 flex flex-wrap justify-center gap-1">
+                        <span className={`rounded-full px-1.5 py-px text-[9px] font-bold tracking-wide text-white ${c.kind === "B2C" ? "bg-[#7C3AED]" : "bg-navy"}`}>{c.kind}</span>
+                        {c.mine && <span className="rounded-full bg-blue px-1.5 py-px text-[9px] font-bold tracking-wide text-white">Yours</span>}
+                      </div>
+                      <div className="break-words font-semibold">{c.title}</div>
+                      <div><b>Trainer:</b> {c.trainer}</div>
+                      <div><b>Time:</b> {fmtTime(c.start_time)} - {fmtTime(c.end_time)}</div>
+                      <div className="break-words"><b>Location:</b> {c.where}</div>
+                    </div>
+                  ))}
                   {items.map((b) => (
                     <CardShell key={b.id} href={href(b)} className={`block rounded-sm border px-1.5 py-1 text-center text-[10.5px] leading-tight shadow-[1px_2px_3px_rgba(0,0,0,.12)] ${noteFor(b)}`}>
                       {helping?.has(b.id) && <div className="mb-0.5"><span className="rounded-full bg-[#0E7490] px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-white">{helping.get(b.id)}</span></div>}
