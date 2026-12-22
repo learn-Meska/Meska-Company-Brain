@@ -43,7 +43,7 @@ export function RecordSession({ kind, id, opens, closes }: { kind: RecordKind; i
         {s.on ? (
           <button className="btn-danger" onClick={() => rec.stop()}>Stop recording</button>
         ) : open && s.ready ? (
-          <button className="btn" disabled={s.busy} onClick={() => void rec.start()}>{s.busy ? "Allow the microphone…" : s.problem || (s.waiting && !s.stopped) ? "Resume recording" : s.sent || s.waiting ? "Record more" : "Start recording"}</button>
+          <button className="btn" disabled={s.busy} onClick={() => void rec.start()}>{s.busy ? (s.sound ? "Choose what to share…" : "Allow the microphone…") : s.problem || (s.waiting && !s.stopped) ? "Resume recording" : s.sent || s.waiting ? "Record more" : "Start recording"}</button>
         ) : null}
       </div>
       {open && !s.ready && <p className="mt-3 text-sm text-warn">This session is open in another tab. Record from that tab, or close it.</p>}
@@ -54,6 +54,15 @@ export function RecordSession({ kind, id, opens, closes }: { kind: RecordKind; i
             {s.mics.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
         </label>
+      )}
+      {(s.on || (open && s.ready)) && "getDisplayMedia" in (navigator.mediaDevices ?? {}) && (
+        <div className="mt-3 text-sm text-ds-text">
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-0.5" checked={s.sound} disabled={s.busy} onChange={(e) => void rec.chooseSound(e.target.checked)} />
+            <span>Also record the computer&apos;s sound. Tick this for an online session, or the people on Zoom won&apos;t be in the recording.</span>
+          </label>
+          {s.sound && !s.on && <p className="mt-1 pl-6">After you press the button, choose <b>Entire screen</b> and turn on the switch that shares the audio. Only the sound is recorded, not the screen. Wear headphones so voices aren&apos;t recorded twice.</p>}
+        </div>
       )}
       {s.on && (
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-ds-subtle" role="meter" aria-label="Sound level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(s.level * 100)}>
