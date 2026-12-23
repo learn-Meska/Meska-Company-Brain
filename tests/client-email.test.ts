@@ -83,6 +83,17 @@ describe("stages of the reminder", () => {
     expect(at("2026-12-25", { days: online })).toBe("missing");
     expect(blockers("reminder", { days: online, contactEmail: "a@b.c" })).toEqual(["the meeting link for Day 1"]);
   });
+
+  it("a trainer who hasn't answered is a warning; a day with no trainer stops the emails", () => {
+    const wait = [day("2026-12-27", { status: "awaiting_trainer", trainer: "Sara Ali" })];
+    for (const kind of ["confirmation", "reminder"] as const) {
+      expect(blockers(kind, { days: wait, contactEmail: "a@b.c" })).toEqual([]);
+      expect(blockers(kind, { days: [day("2026-12-27", { status: "needs_trainer" })], contactEmail: "a@b.c" })).toEqual(["a trainer on 1 day"]);
+    }
+    const t = { client: "EBI", program: "AI", contactName: "Ahmed", needs: null };
+    expect(reminderDraft({ ...t, days: wait }).body).not.toContain("Sara Ali");
+    expect(reminderDraft({ ...t, days: [{ ...wait[0], status: "confirmed" }] }).body).toContain("Sara Ali");
+  });
   it("isn't needed when the confirmation itself went out the day before", () => {
     expect(at("2026-12-26", { confirmation: row({ sent_at: "2026-12-26T08:00:00Z", days_signature: sig }) })).toBe("skipped");
   });

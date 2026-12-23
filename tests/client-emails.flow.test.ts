@@ -69,6 +69,25 @@ describe("client emails, day by day", () => {
     expect(toClient()[1].subject).toBe("Reminder: your Meska AI training starts on Sunday 10 January");
   });
 
+  it("the trainer hasn't answered: Amr isn't asked early, but his approval still sends it", async () => {
+    fake.tables.bookings = [book("b1", "2027-01-10", { status: "awaiting_trainer" }), book("b2", "2027-01-11")];
+    await runClientEmails("2027-01-02");
+    expect(toAmr()).toHaveLength(0);
+    await approve("confirmation", "2027-01-03");
+    await runClientEmails("2027-01-03");
+    expect(toClient()).toHaveLength(1);
+    await runClientEmails("2027-01-08");
+    expect(toAmr()).toEqual([expect.stringMatching(/^Ready to send: training reminder/)]);
+  });
+
+  it("a trainer who declines after the approval stops the email", async () => {
+    fake.tables.bookings = [book("b1", "2027-01-10", { status: "awaiting_trainer" }), book("b2", "2027-01-11")];
+    await approve("confirmation", "2027-01-05");
+    fake.tables.bookings[0].status = "needs_trainer";
+    await runClientEmails("2027-01-05");
+    expect(toClient()).toHaveLength(0);
+  });
+
   it("never approved: never sent, and Amr is reminded daily from 4 days before, once a day", async () => {
     for (const d of ["2027-01-02", "2027-01-05", "2027-01-06", "2027-01-06", "2027-01-07", "2027-01-08"]) await runClientEmails(d);
     expect(toClient()).toHaveLength(0);
