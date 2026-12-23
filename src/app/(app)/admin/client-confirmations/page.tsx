@@ -1,6 +1,6 @@
 import { ClientConfirmations, type ConfirmationRow } from "@/components/client-confirmations";
 import { PageHeader } from "@/components/page-header";
-import { REMIND_DAYS, SLA_DAYS, autoSendOn, blockers, daysSignature, isKind, sendBy } from "@/lib/client-email";
+import { REMIND_DAYS, SLA_DAYS, autoSendOn, blockers, daysSignature, isKind, sendBy, unanswered } from "@/lib/client-email";
 import { clientTrainings, emailFor, requireClientEmailManager, stageOf } from "@/lib/client-emails";
 import { nowTimeCairo, todayISO } from "@/lib/format";
 
@@ -32,6 +32,7 @@ export default async function ClientConfirmationsPage({ searchParams }: { search
       growthName: t.growth && t.growth.email.toLowerCase() !== me.email.toLowerCase() ? t.growth.name : null,
       dates: t.days.map((d) => d.date),
       openDays: t.days.filter((d) => d.status !== "confirmed").length,
+      unanswered: unanswered(t.days),
       sendBy: sendBy(t.days[0].date),
       signature: daysSignature(t.days),
       confirmation: side("confirmation"),
@@ -43,7 +44,7 @@ export default async function ClientConfirmationsPage({ searchParams }: { search
       <PageHeader
         kicker="Clients"
         title="Client confirmations"
-        lead={`Two emails per B2B training: a welcome with the confirmed dates, and a reminder the day before Day 1. You get each one to read first. Confirm it and the system sends it on its day, or send it now. The dates should reach the client at least ${SLA_DAYS} days before Day 1; you're reminded daily from ${REMIND_DAYS} days before.`}
+        lead={`Two emails per B2B training: a welcome with the confirmed dates, and a reminder the day before Day 1. You get each one to read first. Confirm it and the system sends it on its day, or send it now, even if the trainer hasn't confirmed yet. The dates should reach the client at least ${SLA_DAYS} days before Day 1; you're reminded daily from ${REMIND_DAYS} days before.`}
       />
       <ClientConfirmations rows={rows} open={isKind(kind) && rows.some((r) => r.bookingId === open) ? { bookingId: open!, kind } : null} />
     </div>

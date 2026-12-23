@@ -104,7 +104,8 @@ export function reminderDraft(t: ClientTraining) {
     `**${t.days.length > 1 ? "Day 1" : "Date"}:** ${long(d.date)}`,
     `**Time:** ${timeText(d, saudi)}`,
     `**Location:** ${placeText(d)}`,
-    ...(d.trainer ? [`**Trainer:** ${d.trainer}`] : []),
+    // a trainer who hasn't confirmed may still change
+    ...(d.trainer && d.status === "confirmed" ? [`**Trainer:** ${d.trainer}`] : []),
   ].join("\n");
   const body = [
     `Dear ${firstName(t.contactName)},`,
@@ -143,11 +144,16 @@ export type StageInput = { today: string; days: ClientDay[]; contactEmail: strin
 const approved = (r: EmailRow, sig: string) => !!r?.approved_at && r.approved_signature === sig;
 const allConfirmed = (days: ClientDay[]) => days.length > 0 && days.every((d) => d.status === "confirmed");
 
+// Days whose assigned trainer hasn't answered yet. A warning, never a blocker: a manager may tell the client anyway.
+export const unanswered = (days: Pick<ClientDay, "status">[]) => days.filter((d) => d.status === "awaiting_trainer").length;
+// Days nobody is assigned to (also after a trainer declines): these do stop the emails.
+export const withoutTrainer = (days: Pick<ClientDay, "status">[]) => days.filter((d) => d.status !== "confirmed" && d.status !== "awaiting_trainer").length;
+
 // What stops each email from being sent, in words ("the client's email").
 export function blockers(kind: ClientEmailKind, s: Pick<StageInput, "days" | "contactEmail">) {
   const out: string[] = [];
-  const open = s.days.filter((d) => d.status !== "confirmed").length;
-  if (open) out.push(`the trainer's confirmation on ${open} day${open === 1 ? "" : "s"}`);
+  const open = withoutTrainer(s.days);
+  if (open) out.push(`a trainer on ${open} day${open === 1 ? "" : "s"}`);
   if (!s.contactEmail) out.push("the client's contact email");
   if (kind === "reminder" && s.days[0] && !placeOf(s.days[0])) out.push(isOnline(s.days[0]) ? "the meeting link for Day 1" : "the location of Day 1");
   return out;

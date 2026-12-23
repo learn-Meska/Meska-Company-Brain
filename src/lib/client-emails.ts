@@ -15,6 +15,8 @@ import {
   reminderDraft,
   reminderStage,
   sendBy,
+  unanswered,
+  withoutTrainer,
   type ClientDay,
   type ClientEmailKind,
   type Stage,
@@ -251,7 +253,9 @@ const recipients = async () => Promise.all((await clientEmailManagers()).map((id
 // Once per set of dates. Returns true when it went out.
 export async function alertReady(t: Training, kind: ClientEmailKind, today = todayISO()) {
   const stage = stageOf(t, kind, today);
-  const open = t.days.some((d) => d.status !== "confirmed");
+  // the welcome waits for the trainers before it asks (a manager can still send it earlier from the page); once the
+  // client was told the dates, the reminder asks even if a trainer hasn't answered
+  const open = kind === "confirmation" ? t.days.some((d) => d.status !== "confirmed") : withoutTrainer(t.days) > 0;
   if (open || !["ready", "missing", "late", "changed"].includes(stage)) return false;
   const sig = daysSignature(t.days);
   const saved = t[kind];
@@ -374,7 +378,7 @@ async function sendNudge(items: { t: Training; kind: ClientEmailKind; stage: Sta
   const lines = mine.map(({ t, kind, stage }) => {
     const missing = blockers(kind, t);
     const late = kind === "confirmation" && today > sendBy(t.days[0].date);
-    const state = missing.length ? `Missing ${missing.join(", ")}` : stage === "changed" ? "The dates changed since the client was told" : "Waiting for you to confirm or send it";
+    const state = missing.length ? `Missing ${missing.join(", ")}` : stage === "changed" ? "The dates changed since the client was told" : `Waiting for you to confirm or send it${unanswered(t.days) ? " (the trainer hasn't confirmed yet)" : ""}`;
     return [t.client, `${esc(KIND_LABEL[kind])} · starts ${esc(fmtDate(t.days[0].date, { weekday: "short", day: "numeric", month: "short" }))}${late ? ` · <span style="color:#B91C1C">late</span>` : ""}<br><span style="font-weight:400;color:#5E6B82">${esc(state)}</span>`] as [string, string];
   });
   await notify(await recipients(), {

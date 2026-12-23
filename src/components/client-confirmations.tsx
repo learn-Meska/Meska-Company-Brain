@@ -28,6 +28,7 @@ export type ConfirmationRow = {
   growthName: string | null; // the Growth member in CC
   dates: string[];
   openDays: number;
+  unanswered: number; // days the assigned trainer hasn't answered: a warning only
   sendBy: string;
   signature: string;
   confirmation: Side;
@@ -139,6 +140,7 @@ function Cells({ row, kind, onOpen }: { row: ConfirmationRow; kind: ClientEmailK
       <td>
         <span className={`badge whitespace-nowrap ${STYLE[s.stage]}`}>{STAGE_LABEL[s.stage]}</span>
         {!settled && s.missing.length > 0 && <p className="mt-1 text-xs text-muted">Needs {s.missing.join(", ")}</p>}
+        {s.stage === "waiting" && s.missing.length === 0 && <p className="mt-1 text-xs text-muted">You can confirm it anyway</p>}
         {s.stage === "scheduled" && <p className="mt-1 text-xs text-muted">{s.sendOn ? `Goes out ${short(s.sendOn)}, about 9 AM` : ""}</p>}
         {s.stage === "sent" && !s.byHand && s.sentAt && (
           <p className="mt-1 text-xs whitespace-nowrap text-muted" title={s.sentTo ?? undefined}>
@@ -195,7 +197,7 @@ function EmailWindow({ row, kind, onClose }: { row: ConfirmationRow; kind: Clien
   const [done, setDone] = useState("");
   const [busy, start] = useTransition();
   const readOnly = ["sent", "later", "skipped"].includes(s.stage);
-  // only the contact can be added here; a trainer's confirmation or a place is fixed on the training itself
+  // only the contact can be added here; a missing trainer or place is fixed on the training itself
   const blocked = s.missing.filter((m) => !m.includes("contact email"));
 
   // the greeting follows the name; the rest of the text stays as edited
@@ -249,6 +251,11 @@ function EmailWindow({ row, kind, onClose }: { row: ConfirmationRow; kind: Clien
                 <p className="rounded-xl bg-warn-bg px-3 py-2 text-xs text-warn">
                   Still missing: {blocked.join(", ")}.{" "}
                   <Link href={`/dashboard/${row.bookingId}`} className="font-semibold underline">Open the training</Link>
+                </p>
+              )}
+              {row.unanswered > 0 && !readOnly && (
+                <p className="rounded-xl bg-warn-bg px-3 py-2 text-xs text-warn">
+                  The trainer hasn&apos;t confirmed {row.unanswered === 1 ? "1 day" : `${row.unanswered} days`} yet. You can still confirm this for the client; the trainer will still be asked to confirm.
                 </p>
               )}
               {s.stage === "later" && <p className="rounded-xl bg-surface2 px-3 py-2 text-xs text-muted">You can confirm this 2 days before Day 1, once the dates confirmation is out. This is how it reads now.</p>}
