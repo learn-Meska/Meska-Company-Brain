@@ -3,21 +3,22 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { ccFor, defaultMessage, FOLLOWUP, followUpEmail, growthPerson, MAX_MESSAGE, rowKey, teamFor, type Person } from "@/lib/collection-followup";
+import { ccFor, defaultMessage, FOLLOWUP, followUpEmail, growthPerson, MAX_MESSAGE, rowKey, rowKeys, teamFor, type Person } from "@/lib/collection-followup";
 import { sendEmail } from "@/lib/email";
 import { openPayments, type Snapshot } from "@/lib/finance-status";
 import { todayISO } from "@/lib/format";
 import { audit } from "@/lib/notify";
 import { getSetting } from "@/lib/scoring";
 import { db } from "@/lib/supabase";
+import { trainingBatches } from "@/lib/training-batches";
 
 const CHANGED = "This training changed in the finance sheet. Close this and reload the page.";
 
 async function load(key: string, status: string) {
   const me = await requireUser();
   if (me.role !== "admin") redirect("/");
-  const [snap, set] = await Promise.all([getSetting<Snapshot | null>("finance_snapshot", null), getSetting("collections_followup", FOLLOWUP)]);
-  const row = openPayments(snap?.rows ?? [], todayISO()).find((r) => rowKey(r) === key);
+  const [snap, set, batches] = await Promise.all([getSetting<Snapshot | null>("finance_snapshot", null), getSetting("collections_followup", FOLLOWUP), trainingBatches()]);
+  const row = openPayments(snap?.rows ?? [], todayISO(), batches).find((r) => rowKey(r) === key);
   if (!row || row.status !== status) return { error: CHANGED };
   const settings = { ...FOLLOWUP, ...set };
   if (teamFor(row.status) === "finance") return { me, row, settings, people: [settings.finance] as Person[], first: settings.finance as Person | null };
@@ -47,7 +48,7 @@ export async function sendFollowUp(fd: FormData) {
   const message = String(fd.get("message") ?? "").trim();
   if (!message || message.length > MAX_MESSAGE) return { error: `Write the message (up to ${MAX_MESSAGE} characters).` };
   // a second click, or a colleague who sent it while this window was open
-  const { data: last, error } = await db().from("audit_log").select("created_at").eq("action", "collection_followup_sent").eq("details->>key", key).order("created_at", { ascending: false }).limit(1);
+  const { data: last, error } = await db().from("audit_log").select("created_at").eq("action", "collection_followup_sent").in("details->>key", rowKeys(c.row)).order("created_at", { ascending: false }).limit(1);
   if (error) return { error: "Couldn't check earlier emails. Please try again." };
   if ((last?.[0]?.created_at ?? "") !== String(fd.get("last") ?? "")) return { error: "A follow-up for this training was just sent. Close this and reload the page." };
   const mail = followUpEmail(c.row, { name: person.name, message, sender: c.me.full_name });

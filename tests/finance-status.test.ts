@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amount, collectedPayments, collectionsEmail, dueOn, openPayments, readSheet, readTab, sheetDate, staleSheet, tabMonth } from "@/lib/finance-status";
+import { amount, collectedPayments, collectionsEmail, dueOn, monthsText, openPayments, readSheet, readTab, sheetDate, staleSheet, tabMonth } from "@/lib/finance-status";
 
 const NEW = ["Month", "Corporate", "Daily Rate (EGP)", "Number of Days", "Total (EGP)", "Category", "SO Status", "Pending By", "Collected Amount", "Last Update Date", "Training Status", "Comments", "Comments-Finance", "E-Invoice", "Start Date", "End Date"];
 const OLD = ["Month", "Corporate", "Daily Rate (EGP)", "Number of Days", "Total (EGP)", "Category", "PO Status", "Collected Amount", "Collected Amount", "Last Update Date", "Comment-Finance", "E-Invoice"];
@@ -61,9 +61,40 @@ describe("what is still to collect", () => {
     const early = { ...nov[0], corporate: "Paid early", month: "2026-12", end: "2026-12-20" };
     expect(collectedPayments([...nov, early, { ...nov[0], month: "2026-07" }], "2026-12-01").map((r) => [r.corporate, r.late])).toEqual([["Paid early", -19], ["Drive", 6]]);
   });
+  describe("a training over several months", () => {
+    const at = (month: string, start: string | null, end: string | null, days: number, o = {}) => ({ ...nov[3], corporate: "Client", month, start, end, days, total: days * 80000, status: "blank" as const, ...o });
+    const list = (rows: ReturnType<typeof at>[], batches = [] as { name: string; dates: string[] }[]) => openPayments(rows, "2027-02-10", batches).map((r) => [monthsText(r), r.days, r.total, r.status, r.due]);
+    it("is one row when the sheet gives both months the same dates", () => {
+      expect(list([at("2027-01", "2026-12-28", "2027-01-18", 3), at("2026-12", "2026-12-28", "2027-01-18", 1, { status: "collected" })])).toEqual([["December 2026 and January 2027", 4, 320000, "blank", "2027-01-18"]]);
+    });
+    it("asks the calendar when the dates differ, so two batches stay two", () => {
+      const rows = [at("2026-11", "2026-11-18", "2026-11-19", 2), at("2026-12", "2026-12-13", "2026-12-14", 2)];
+      const [a, b] = [["2026-11-18", "2026-11-19"], ["2026-12-13", "2026-12-14"]];
+      expect(list(rows, [{ name: "Client", dates: a }, { name: "Client", dates: b }])).toHaveLength(2);
+      expect(list(rows, [{ name: "Another", dates: [...a, ...b] }])).toHaveLength(2);
+      expect(list(rows, [{ name: "Client", dates: [...a, ...b] }])).toEqual([["November and December 2026", 4, 320000, "blank", "2026-12-14"]]);
+    });
+    it("believes Finance's note in the tabs without dates", () => {
+      const rows = [at("2026-09", null, null, 2), at("2026-10", null, null, 1)];
+      expect(list(rows)).toHaveLength(2);
+      expect(list([rows[0], { ...rows[1], note: "There was 2 days in September" }])).toHaveLength(1);
+      expect(list([rows[0], { ...rows[1], note: "There was 3 days in September" }])).toHaveLength(2);
+    });
+    it("joins the old ones Amr confirmed, in those months only", () => {
+      const rows = ["2026-09", "2026-10", "2026-12"].map((m) => at(m, null, null, 1, { corporate: "Infinity Pharma" }));
+      expect(list(rows).map((r) => r[0])).toEqual(["September and October 2026", "December 2026"]);
+    });
+    it("is fully collected only when every month is, and never disappears while it runs", () => {
+      const rows = [at("2026-12", "2026-12-28", "2027-01-18", 1, { status: "collected" }), at("2027-01", "2026-12-28", "2027-01-18", 3)];
+      expect(collectedPayments(rows, "2027-01-05")).toEqual([]);
+      expect(openPayments(rows, "2027-01-05").map((r) => r.late)).toEqual([-13]);
+      expect(collectedPayments(rows.map((r) => ({ ...r, status: "collected" as const })), "2027-01-05")).toHaveLength(1);
+      expect(collectionsEmail(openPayments(rows, "2027-01-05"), { site: "", readOn: "2027-01-05", stale: false }).html).toContain("Still running, ends 18 Jan 2027");
+    });
+  });
   it("emails the list with escaped names", () => {
     const e = collectionsEmail(openPayments(nov, "2026-12-01"), { site: "https://x.test", readOn: "2026-12-01", stale: false });
-    expect(e.subject).toBe("Collections: 4 finished trainings not fully collected, 3 new this week");
+    expect(e.subject).toBe("Collections: 4 trainings not fully collected, 3 new this week");
     expect(e.html).toContain("UAB &lt;b&gt;");
     expect(e.html).toContain("EGP 590,000");
     expect(e.html).not.toContain("Drive");
