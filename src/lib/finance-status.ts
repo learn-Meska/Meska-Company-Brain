@@ -21,6 +21,7 @@ export type FinanceStatusRow = {
 };
 export type Snapshot = { synced_at: string; rows: FinanceStatusRow[] };
 
+export const FINANCE_SHEET = "https://docs.google.com/spreadsheets/d/1TmsC4KhTwidgBJjZYPekFPcL3GbhvF6RETPHbqYbY6A";
 export const STATUS_TEXT: Record<PayStatus, string> = { collected: "Fully collected", partial: "Partially collected", so_issued: "SO issued", no_so: "SO not created", blank: "No status in the sheet" };
 export const NEXT_STEP: Record<Exclude<PayStatus, "collected">, string> = { partial: "Collect the rest", so_issued: "Collect the payment", no_so: "Create the sales order", blank: "Fill in the status in the sheet" };
 

@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AutoSelect } from "@/components/auto-select";
+import { CollectionFollowUp } from "@/components/collection-followup";
 import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
-import { egp, monthName, NEXT_STEP, openPayments, staleSheet, STATUS_TEXT, sum, type PayStatus, type Snapshot } from "@/lib/finance-status";
+import { MAX_MESSAGE, rowKey } from "@/lib/collection-followup";
+import { egp, FINANCE_SHEET, monthName, NEXT_STEP, openPayments, staleSheet, STATUS_TEXT, sum, type PayStatus, type Snapshot } from "@/lib/finance-status";
 import { fmtDate, fmtDateTime, todayISO } from "@/lib/format";
 import { getSetting } from "@/lib/scoring";
+import { db, fetchAll } from "@/lib/supabase";
 
 const TONE: Record<PayStatus, string> = { collected: "bg-good-bg text-good", partial: "bg-warn-bg text-warn", so_issued: "bg-ice2 text-royal", no_so: "bg-bad-bg text-bad", blank: "bg-surface2 text-muted" };
 const OPEN: PayStatus[] = ["no_so", "so_issued", "partial", "blank"];
-const SHEET = "https://docs.google.com/spreadsheets/d/1TmsC4KhTwidgBJjZYPekFPcL3GbhvF6RETPHbqYbY6A";
 
 // Company admins: every finished training whose money isn't fully collected, from the finance sheet (look-only).
 export default async function CollectionsPage({ searchParams }: PageProps<"/collections">) {
@@ -24,6 +26,10 @@ export default async function CollectionsPage({ searchParams }: PageProps<"/coll
         <p className="card py-12 text-center text-sm text-muted">The finance sheet hasn&apos;t been read yet.</p>
       </div>
     );
+  // oldest first, so the latest email per training stays in the map
+  const { data: emails, error } = await fetchAll<{ created_at: string; details: { key: string; to_name: string } }>((f, t) => db().from("audit_log").select("created_at, details").eq("action", "collection_followup_sent").order("created_at").range(f, t));
+  if (error) console.error("[collections]", error);
+  const sent = new Map(emails.map((e) => [e.details.key, { at: e.created_at, name: e.details.to_name }]));
   const all = openPayments(snap.rows, todayISO());
   const growth = [...new Set(all.map((r) => r.growth).filter(Boolean))].sort();
   const status = OPEN.find((s) => s === params.status) ?? "";
@@ -37,7 +43,7 @@ export default async function CollectionsPage({ searchParams }: PageProps<"/coll
   );
   return (
     <div className="space-y-5">
-      <PageHeader kicker="Admin" title="Collections" lead="Finished trainings whose payment isn't fully collected, longest waiting first. Finance changes the status in the finance sheet." actions={<a href={SHEET} target="_blank" rel="noopener noreferrer" className="btn">Open the finance sheet</a>} />
+      <PageHeader kicker="Admin" title="Collections" lead="Finished trainings whose payment isn't fully collected, longest waiting first. Finance changes the status in the finance sheet." actions={<a href={FINANCE_SHEET} target="_blank" rel="noopener noreferrer" className="btn">Open the finance sheet</a>} />
       {staleSheet(snap.synced_at, new Date().getTime()) && <p className="rounded-xl bg-warn-bg px-4 py-3 text-sm text-warn" role="alert">The finance sheet was last read on {fmtDateTime(snap.synced_at)}, so this list may be out of date.</p>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {tile("Not fully collected", all, true)}
@@ -63,20 +69,22 @@ export default async function CollectionsPage({ searchParams }: PageProps<"/coll
       ) : (
         <div className="card overflow-x-auto p-0">
           <table className="table">
-            <thead><tr><th>Training</th><th>Month</th><th>Ended</th><th className="text-right!">Value</th><th>Status</th><th>Next step</th><th>Growth member</th><th>Finance notes</th></tr></thead>
+            <thead><tr><th>Training</th><th>Ended</th><th className="text-right!">Value</th><th>Status</th><th>Follow up</th><th>Growth member</th><th>Finance notes</th></tr></thead>
             <tbody>
-              {rows.map((r, i) => (
-                <tr key={i}>
-                  <td className="min-w-48 font-medium" dir="auto">{r.corporate}<div className="text-xs font-normal text-muted">{r.days} {r.days === 1 ? "day" : "days"} × {egp(r.rate)}</div></td>
-                  <td className="whitespace-nowrap">{monthName(r.month)}</td>
-                  <td className="whitespace-nowrap">{fmtDate(r.due, { day: "numeric", month: "short" })}<div className="text-xs text-muted">{r.late} {r.late === 1 ? "day" : "days"} ago</div></td>
-                  <td className="whitespace-nowrap text-right tabular-nums">{egp(r.total)}</td>
-                  <td><span className={`badge whitespace-nowrap ${TONE[r.status]}`}>{STATUS_TEXT[r.status]}</span></td>
-                  <td className="min-w-36">{NEXT_STEP[r.status as keyof typeof NEXT_STEP]}{r.pendingBy && <div className="text-xs text-muted">Pending by: {r.pendingBy}</div>}</td>
-                  <td>{r.growth || "—"}</td>
-                  <td className="min-w-40 text-xs text-muted" dir="auto">{r.note || "—"}</td>
-                </tr>
-              ))}
+              {rows.map((r, i) => {
+                const last = sent.get(rowKey(r));
+                return (
+                  <tr key={i}>
+                    <td className="min-w-48 font-medium" dir="auto">{r.corporate}<div className="text-xs font-normal text-muted" dir="ltr">{monthName(r.month)} · {r.days} {r.days === 1 ? "day" : "days"} × {egp(r.rate)}</div></td>
+                    <td className="whitespace-nowrap">{fmtDate(r.due, { day: "numeric", month: "short" })}<div className="text-xs text-muted">{r.late} {r.late === 1 ? "day" : "days"} ago</div></td>
+                    <td className="whitespace-nowrap text-right tabular-nums">{egp(r.total)}</td>
+                    <td className="min-w-40"><span className={`badge whitespace-nowrap ${TONE[r.status]}`}>{STATUS_TEXT[r.status]}</span><div className="mt-1 text-xs text-muted">{NEXT_STEP[r.status as keyof typeof NEXT_STEP]}{r.pendingBy && ` · Pending by ${r.pendingBy}`}</div></td>
+                    <td><CollectionFollowUp id={rowKey(r)} status={r.status} training={r.corporate} month={monthName(r.month)} last={last?.at ?? ""} lastText={last ? `Sent to ${last.name}, ${fmtDateTime(last.at)}` : ""} max={MAX_MESSAGE} /></td>
+                    <td>{r.growth || "—"}</td>
+                    <td className="min-w-40 text-xs text-muted" dir="auto">{r.note || "—"}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
