@@ -12,8 +12,11 @@ export const recordable = (status: string) => status === "confirmed" || status =
 
 type Slot = { date: string; start_time: string; end_time: string };
 export function recordingWindow(s: Slot) {
-  return { opens: cairoStart(s.date, s.start_time).getTime() - OPENS_BEFORE_MIN * 60_000, closes: cairoStart(s.date, s.end_time).getTime() + CLOSES_AFTER_MIN * 60_000 };
+  return { opens: cairoStart(s.date, s.start_time).getTime() - OPENS_BEFORE_MIN * 60_000, ends: cairoStart(s.date, s.end_time).getTime(), closes: cairoStart(s.date, s.end_time).getTime() + CLOSES_AFTER_MIN * 60_000 };
 }
+// A recording cut short by sleep or a lost microphone starts again by itself only until the session's end time, so a
+// laptop opened at home later doesn't record. After that the trainer presses Resume.
+export const resumesItself = (ends: number, now: number) => now < ends;
 
 // The session's assigned trainer, or an admin (e.g. the one hosting the online session).
 export const mayRecord = (me: { trainer_id: string | null; admin: boolean }, trainerId: string | null) => me.admin || (!!me.trainer_id && me.trainer_id === trainerId);

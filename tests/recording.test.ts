@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mayRecord, recordingName, recordingPath, recordingProblem, recordingWindow, validRecordingPath, wasAsleep } from "@/lib/recording";
+import { mayRecord, recordingName, recordingPath, recordingProblem, recordingWindow, resumesItself, validRecordingPath, wasAsleep } from "@/lib/recording";
 import { isAudioPath } from "@/lib/files";
 
 // 5 PM in Cairo in December is 3 PM UTC
@@ -39,6 +39,12 @@ describe("recording a session", () => {
     expect(validRecordingPath("b2b", "abc", "abc/audio-1-recording.html")).toBe(false);
   });
   it("names a part by its Cairo time", () => expect(recordingName(t("15:00"), t("15:15"), "webm")).toBe("Recording 5.00 PM - 5.15 PM.webm"));
+  it("starts again by itself only until the session's end time", () => {
+    const { ends } = recordingWindow(s);
+    expect(ends).toBe(t("16:00"));
+    expect(resumesItself(ends, t("15:59"))).toBe(true);
+    expect(resumesItself(ends, t("16:00"))).toBe(false);
+  });
   it("notices that the laptop slept", () => {
     expect(wasAsleep(0, 6_000)).toBe(false);
     expect(wasAsleep(0, 61_000)).toBe(true);
