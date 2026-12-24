@@ -104,21 +104,79 @@ export const dueOn = (r: Pick<FinanceStatusRow, "month" | "end">) => (r.end && r
 
 // June and July 2026 have no payment status in their tabs, so following up starts in August.
 export const FOLLOW_FROM = "2026-08";
-export type Open = FinanceStatusRow & { due: string; late: number };
-const withDue = (r: FinanceStatusRow, today: string): Open => ({ ...r, due: dueOn(r), late: Math.round((Date.parse(today) - Date.parse(dueOn(r))) / 86_400_000) });
-export function openPayments(rows: FinanceStatusRow[], today: string): Open[] {
-  return rows
-    .filter((r) => r.month >= FOLLOW_FROM && r.status !== "collected" && dueOn(r) < today)
-    .map((r) => withDue(r, today))
+// A training on the calendar: its name and every day of it, sorted.
+export type Batch = { name: string; dates: string[] };
+// One training. `parts` are its rows in the sheet, one per month and oldest first; `due` is when the last of them is due,
+// so `late` is negative while the training is still running.
+export type Open = FinanceStatusRow & { parts: FinanceStatusRow[]; due: string; late: number };
+
+const client = (r: { corporate: string }) => low(r.corporate).replace(/\s+/g, " ");
+// The calendar has this row's days of the month in this batch.
+function inBatch(r: FinanceStatusRow, b: Batch) {
+  const name = low(b.name);
+  const days = b.dates.filter((d) => d.startsWith(r.month));
+  if (!days.length || days.length !== r.days || !(name.includes(client(r)) || client(r).includes(name))) return false;
+  return (r.start === days[0] && r.end === days[days.length - 1]) || (r.start === b.dates[0] && r.end === b.dates[b.dates.length - 1]);
+}
+// Old rows with nothing in the sheet to join them by, which Amr confirmed are one batch (24 Dec 2026)
+const CONFIRMED: { client: string; months: string[] }[] = [
+  { client: "infinity pharma", months: ["2026-09", "2026-10"] },
+  { client: "drive finance", months: ["2026-10", "2026-11"] },
+];
+// The sheet has a row per month, so a training over two months has two. They are one when they carry the same dates, when
+// the calendar has their days in one batch, when Amr confirmed it, or when Finance noted it ("There was 2 days in
+// September", in the old tabs without dates).
+function sameTraining(a: FinanceStatusRow, b: FinanceStatusRow, batches: Batch[]) {
+  if (client(a) !== client(b) || a.month === b.month) return false;
+  if (a.start && a.end && a.start === b.start && a.end === b.end) return true;
+  if (batches.some((x) => inBatch(a, x) && inBatch(b, x))) return true;
+  if (CONFIRMED.some((c) => c.client === client(a) && c.months.includes(a.month) && c.months.includes(b.month))) return true;
+  const [first, next] = a.month < b.month ? [a, b] : [b, a];
+  const noted = next.note.match(/there (?:was|were) (\d+) days? in ([a-z]+)/i);
+  return !!noted && Number(noted[1]) === first.days && low(noted[2]) === low(MONTHS[Number(first.month.slice(5, 7)) - 1]);
+}
+// What holds the money up comes first, so a training is fully collected only when every month of it is.
+const BEHIND: PayStatus[] = ["no_so", "blank", "so_issued", "partial", "collected"];
+const uniq = (list: string[]) => [...new Set(list.filter(Boolean))];
+
+export function trainings(rows: FinanceStatusRow[], today: string, batches: Batch[] = []): Open[] {
+  const groups: FinanceStatusRow[][] = [];
+  for (const r of rows.filter((x) => x.month >= FOLLOW_FROM).sort((a, b) => a.month.localeCompare(b.month))) {
+    const mine = groups.find((g) => g.every((x) => x.month !== r.month) && g.some((x) => sameTraining(x, r, batches)));
+    if (mine) mine.push(r);
+    else groups.push([r]);
+  }
+  return groups.map((parts) => {
+    const last = parts[parts.length - 1];
+    const due = dueOn(last);
+    const starts = uniq(parts.map((p) => p.start ?? "")).sort();
+    const ends = uniq(parts.map((p) => p.end ?? "")).sort();
+    return {
+      ...last,
+      month: parts[0].month,
+      rate: parts.every((p) => p.rate === last.rate) ? last.rate : 0,
+      days: parts.reduce((n, p) => n + p.days, 0),
+      total: sum(parts),
+      status: BEHIND.find((s) => parts.some((p) => p.status === s))!,
+      pendingBy: uniq(parts.filter((p) => p.status !== "collected").map((p) => p.pendingBy)).join(", ") || last.pendingBy,
+      note: uniq(parts.map((p) => p.note)).join(" · "),
+      growth: uniq(parts.map((p) => p.growth)).pop() ?? "",
+      start: starts[0] ?? null,
+      end: ends[ends.length - 1] ?? null,
+      parts, due, late: Math.round((Date.parse(today) - Date.parse(due)) / 86_400_000),
+    };
+  });
+}
+// Still to be collected, longest waiting first: finished, or running with a whole month of it already behind.
+export const openPayments = (rows: FinanceStatusRow[], today: string, batches: Batch[] = []) =>
+  trainings(rows, today, batches)
+    .filter((r) => r.status !== "collected" && r.parts.some((p) => dueOn(p) < today))
     .sort((a, b) => b.late - a.late || b.total - a.total);
-}
-// Paid in full, latest first. One can be paid before it ends, so `late` may be negative.
-export function collectedPayments(rows: FinanceStatusRow[], today: string): Open[] {
-  return rows
-    .filter((r) => r.month >= FOLLOW_FROM && r.status === "collected")
-    .map((r) => withDue(r, today))
+// Paid in full, latest first. One can be paid before it ends.
+export const collectedPayments = (rows: FinanceStatusRow[], today: string, batches: Batch[] = []) =>
+  trainings(rows, today, batches)
+    .filter((r) => r.status === "collected")
     .sort((a, b) => a.late - b.late || b.total - a.total);
-}
 export const sum = (rows: Pick<FinanceStatusRow, "total">[]) => rows.reduce((n, r) => n + r.total, 0);
 export const egp = (n: number) => `EGP ${Math.round(n).toLocaleString("en-US")}`;
 export const monthName = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
@@ -126,23 +184,34 @@ export const monthName = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${
 // The sheet is sent every hour, so two days without it means its script stopped.
 export const staleSheet = (syncedAt: string, now: number) => now - Date.parse(syncedAt) > 2 * 86_400_000;
 
+// "November and December 2026", "December 2026 and January 2027"
+export function monthsText(r: { parts: Pick<FinanceStatusRow, "month">[] }, only = r.parts) {
+  const year = (m: string) => m.slice(0, 4);
+  const names = only.map((p, i) => (only[i + 1] && year(only[i + 1].month) === year(p.month) ? monthName(p.month).split(" ")[0] : monthName(p.month)));
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+export const daysText = (r: Pick<Open, "days" | "rate">) => `${r.days} ${r.days === 1 ? "day" : "days"}${r.rate ? ` × ${egp(r.rate)}` : ""}`;
+// Each month's own status, only when they differ
+export const statusByMonth = (r: Open) => (new Set(r.parts.map((p) => p.status)).size > 1 ? r.parts.map((p) => `${monthName(p.month).split(" ")[0]}: ${STATUS_TEXT[p.status]}`) : []);
+
 const dateLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-// Sundays: every finished training whose payment isn't fully collected. `fresh` = finished in the last 7 days.
+// Sundays: every training still to be collected. `fresh` = finished in the last 7 days.
 export function collectionsEmail(open: Open[], opts: { site: string; readOn: string; stale: boolean }) {
   const n = open.length;
-  const fresh = open.filter((r) => r.late <= 7).length;
+  const isNew = (r: Open) => r.late > 0 && r.late <= 7;
+  const fresh = open.filter(isNew).length;
   const part = open.filter((r) => r.status === "partial");
   const th = (t: string) => `<th align="left" style="padding:8px 10px;background:#0B1E3A;color:#fff;font-size:11px;text-transform:uppercase;letter-spacing:1px">${t}</th>`;
   const td = (v: string, i: number) => `<td style="padding:8px 10px;font-size:13px;color:#1A2436;border-top:1px solid #E1E7F1;vertical-align:top${i % 2 ? ";background:#F6F9FF" : ""}">${v}</td>`;
   const rows = open.map((r, i) =>
-    `<tr>${td(`<b>${esc(r.corporate)}</b><br><span style="color:#5E6B82">${esc(monthName(r.month))}${r.growth ? ` · ${esc(r.growth)}` : ""}</span>`, i)}${td(`${r.late} day${r.late === 1 ? "" : "s"}${r.late <= 7 ? "<br><span style=\"color:#2563EB;font-weight:600\">New</span>" : ""}`, i)}${td(esc(egp(r.total)), i)}${td(`${esc(STATUS_TEXT[r.status])}<br><span style="color:#5E6B82">${esc(NEXT_STEP[r.status as keyof typeof NEXT_STEP])}</span>`, i)}</tr>`,
+    `<tr>${td(`<b>${esc(r.corporate)}</b><br><span style="color:#5E6B82">${esc(monthsText(r))}${r.growth ? ` · ${esc(r.growth)}` : ""}</span>`, i)}${td(`${r.late > 0 ? `${r.late} day${r.late === 1 ? "" : "s"}` : `Still running, ends ${esc(dateLabel(r.due))}`}${isNew(r) ? "<br><span style=\"color:#2563EB;font-weight:600\">New</span>" : ""}`, i)}${td(esc(egp(r.total)), i)}${td(`${esc(STATUS_TEXT[r.status])}<br><span style="color:#5E6B82">${esc(statusByMonth(r).join(", ") || NEXT_STEP[r.status as keyof typeof NEXT_STEP])}</span>`, i)}</tr>`,
   ).join("");
   return {
-    subject: `Collections: ${n} finished training${n === 1 ? "" : "s"} not fully collected${fresh ? `, ${fresh} new this week` : ""}`,
+    subject: `Collections: ${n} training${n === 1 ? "" : "s"} not fully collected${fresh ? `, ${fresh} new this week` : ""}`,
     html: emailLayout({
       greeting: "Hello,",
-      heading: `${n} finished training${n === 1 ? " is" : "s are"} not fully collected`,
+      heading: `${n} training${n === 1 ? " is" : "s are"} not fully collected`,
       intro: `These trainings are worth ${esc(egp(sum(open)))} in total${part.length ? `, including ${part.length} already partially collected (${esc(egp(sum(part)))} at full value)` : ""}. The status comes from the finance sheet, read on ${esc(dateLabel(opts.readOn))}.${opts.stale ? " <b>The sheet hasn't been read for more than two days, so this may be out of date.</b>" : ""}`,
       extra: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E1E7F1;border-radius:10px;border-collapse:separate;overflow:hidden;margin-bottom:18px"><tr>${th("Training")}${th("Since it ended")}${th("Value")}${th("Status")}</tr>${rows}</table>`,
       button: { label: "Open Collections", url: `${opts.site}/collections` },

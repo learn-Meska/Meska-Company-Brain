@@ -6,10 +6,11 @@ import { nowTimeCairo, todayISO } from "@/lib/format";
 import { audit } from "@/lib/notify";
 import { getSetting } from "@/lib/scoring";
 import { db } from "@/lib/supabase";
+import { trainingBatches } from "@/lib/training-batches";
 
 const RECIPIENTS = { to: ["amrkhattab@meska.ai"] };
 
-// Sundays at 10 AM Cairo (pg_cron calls it at 07:00 and 08:00 UTC for summer and winter time): the finished trainings
+// Sundays at 10 AM Cairo (pg_cron calls it at 07:00 and 08:00 UTC for summer and winter time): the trainings
 // that aren't fully collected, to settings.collections_report. Once a day at most; nothing is sent when the list is empty.
 // ?dry=1 returns the email without sending it; ?force=1 sends at another time.
 export async function GET(request: NextRequest) {
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
   }
   const snap = await getSetting<Snapshot | null>("finance_snapshot", null);
   if (!snap) return NextResponse.json({ skipped: "the finance sheet hasn't been read yet" });
-  const open = openPayments(snap.rows, today);
+  const open = openPayments(snap.rows, today, await trainingBatches());
   const { to } = { ...RECIPIENTS, ...(await getSetting("collections_report", RECIPIENTS)) };
   if (!open.length) return NextResponse.json({ open: 0, to });
   const { subject, html } = collectionsEmail(open, { site: siteUrl(), readOn: snap.synced_at.slice(0, 10), stale: staleSheet(snap.synced_at, Date.now()) });
