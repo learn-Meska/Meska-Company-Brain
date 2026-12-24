@@ -105,11 +105,19 @@ export const dueOn = (r: Pick<FinanceStatusRow, "month" | "end">) => (r.end && r
 // June and July 2026 have no payment status in their tabs, so following up starts in August.
 export const FOLLOW_FROM = "2026-08";
 export type Open = FinanceStatusRow & { due: string; late: number };
+const withDue = (r: FinanceStatusRow, today: string): Open => ({ ...r, due: dueOn(r), late: Math.round((Date.parse(today) - Date.parse(dueOn(r))) / 86_400_000) });
 export function openPayments(rows: FinanceStatusRow[], today: string): Open[] {
   return rows
     .filter((r) => r.month >= FOLLOW_FROM && r.status !== "collected" && dueOn(r) < today)
-    .map((r) => ({ ...r, due: dueOn(r), late: Math.round((Date.parse(today) - Date.parse(dueOn(r))) / 86_400_000) }))
+    .map((r) => withDue(r, today))
     .sort((a, b) => b.late - a.late || b.total - a.total);
+}
+// Paid in full, latest first. One can be paid before it ends, so `late` may be negative.
+export function collectedPayments(rows: FinanceStatusRow[], today: string): Open[] {
+  return rows
+    .filter((r) => r.month >= FOLLOW_FROM && r.status === "collected")
+    .map((r) => withDue(r, today))
+    .sort((a, b) => a.late - b.late || b.total - a.total);
 }
 export const sum = (rows: Pick<FinanceStatusRow, "total">[]) => rows.reduce((n, r) => n + r.total, 0);
 export const egp = (n: number) => `EGP ${Math.round(n).toLocaleString("en-US")}`;

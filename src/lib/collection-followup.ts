@@ -56,7 +56,7 @@ export function defaultMessage(r: Open) {
 const SUBJECT: Record<OpenStatus, string> = { no_so: "Action needed: SO not created", partial: "Training finished: collect the remaining amount", so_issued: "Training finished: payment update needed", blank: "Training finished: SO status missing" };
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-export function followUpEmail(r: Open, o: { name: string; message: string; sender: string; sheet: string }) {
+export function followUpEmail(r: Open, o: { name: string; message: string; sender: string }) {
   const corporate = tidy(r.corporate);
   const row = (k: string, v: string): [string, string][] => (v ? [[k, esc(v)]] : []);
   return {
@@ -74,7 +74,6 @@ export function followUpEmail(r: Open, o: { name: string; message: string; sende
         ...row("Pending by", r.pendingBy),
         ...row("Growth member", r.growth),
       ],
-      button: { label: "Open the finance sheet", url: o.sheet },
       footnote: `Sent for ${esc(o.sender)}. Reply to this email to reach them.`,
     }),
   };

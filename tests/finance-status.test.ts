@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amount, collectionsEmail, dueOn, openPayments, readSheet, readTab, sheetDate, staleSheet, tabMonth } from "@/lib/finance-status";
+import { amount, collectedPayments, collectionsEmail, dueOn, openPayments, readSheet, readTab, sheetDate, staleSheet, tabMonth } from "@/lib/finance-status";
 
 const NEW = ["Month", "Corporate", "Daily Rate (EGP)", "Number of Days", "Total (EGP)", "Category", "SO Status", "Pending By", "Collected Amount", "Last Update Date", "Training Status", "Comments", "Comments-Finance", "E-Invoice", "Start Date", "End Date"];
 const OLD = ["Month", "Corporate", "Daily Rate (EGP)", "Number of Days", "Total (EGP)", "Category", "PO Status", "Collected Amount", "Collected Amount", "Last Update Date", "Comment-Finance", "E-Invoice"];
@@ -56,6 +56,10 @@ describe("what is still to collect", () => {
     expect(open.map((r) => [r.corporate, r.late])).toEqual([["UAB <b>", 14], ["Delta", 1], ["Tams", 1], ["Juhayna", 1]]);
     expect(openPayments(nov, "2026-11-17")).toEqual([]);
     expect(openPayments(nov.map((r) => ({ ...r, month: "2026-07" })), "2026-12-01")).toEqual([]);
+  });
+  it("lists the fully collected ones apart, latest first, even when paid before they end", () => {
+    const early = { ...nov[0], corporate: "Paid early", month: "2026-12", end: "2026-12-20" };
+    expect(collectedPayments([...nov, early, { ...nov[0], month: "2026-07" }], "2026-12-01").map((r) => [r.corporate, r.late])).toEqual([["Paid early", -19], ["Drive", 6]]);
   });
   it("emails the list with escaped names", () => {
     const e = collectionsEmail(openPayments(nov, "2026-12-01"), { site: "https://x.test", readOn: "2026-12-01", stale: false });
