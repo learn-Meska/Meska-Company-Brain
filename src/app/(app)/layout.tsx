@@ -3,6 +3,7 @@ import { booksShooting } from "@/lib/shooting";
 import { Bell } from "@/components/bell";
 import { managesCertificates } from "@/lib/certificates";
 import { managesClientEmails } from "@/lib/client-emails";
+import { seesCollections } from "@/lib/collections-access";
 import { managesFeatureRequests } from "@/lib/feature-requests";
 import { Nav, type NavItem } from "@/components/nav";
 import { can, canEditSettings, requireUser, ROLE_LABEL } from "@/lib/auth";
@@ -16,7 +17,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const has = (k: string) => can(u, k);
   if (u.role !== "trainer") {
     if (has("te.dashboard")) items.push({ href: "/dashboard", label: "Dashboard" });
-    if (u.role === "admin") items.push({ href: "/management", label: "Management" }, { href: "/collections", label: "Collections" });
+    if (u.role === "admin") items.push({ href: "/management", label: "Management" });
+    if (await seesCollections(u)) items.push({ href: "/collections", label: "Collections" });
     if (seesTranscripts(u)) items.push({ href: "/transcripts", label: "Transcripts" });
     if (has("te.compensation")) items.push({ href: "/compensation", label: "Compensation" });
     // Training Excellence and admins follow every training on the dashboard; Growth sends deals and has its own list.

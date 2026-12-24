@@ -5,6 +5,7 @@ import { CollectionFollowUp } from "@/components/collection-followup";
 import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { MAX_MESSAGE, rowKey, rowKeys } from "@/lib/collection-followup";
+import { seesCollections } from "@/lib/collections-access";
 import { collectedPayments, daysText, egp, FINANCE_SHEET, monthsText, NEXT_STEP, openPayments, staleSheet, STATUS_TEXT, statusByMonth, sum, type PayStatus, type Snapshot } from "@/lib/finance-status";
 import { fmtDate, fmtDateTime, todayISO } from "@/lib/format";
 import { getSetting } from "@/lib/scoring";
@@ -14,10 +15,10 @@ import { trainingBatches } from "@/lib/training-batches";
 const TONE: Record<PayStatus, string> = { collected: "bg-good-bg text-good", partial: "bg-warn-bg text-warn", so_issued: "bg-ice2 text-royal", no_so: "bg-bad-bg text-bad", blank: "bg-surface2 text-muted" };
 const STATUSES: PayStatus[] = ["no_so", "so_issued", "partial", "blank", "collected"];
 
-// Company admins: finished trainings whose money isn't fully collected, then the paid ones, from the finance sheet (look-only).
+// Amr only (seesCollections): finished trainings whose money isn't fully collected, then the paid ones, from the finance sheet (look-only).
 export default async function CollectionsPage({ searchParams }: PageProps<"/collections">) {
   const me = await requireUser();
-  if (me.role !== "admin") redirect("/");
+  if (!(await seesCollections(me))) redirect("/");
   const params = await searchParams;
   const snap = await getSetting<Snapshot | null>("finance_snapshot", null);
   if (!snap)

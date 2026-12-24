@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AutoSelect } from "@/components/auto-select";
 import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
+import { seesCollections } from "@/lib/collections-access";
 import { egp, monthName, sum, type Snapshot } from "@/lib/finance-status";
 import { fmtDateTime, isMonth, todayISO } from "@/lib/format";
 import { monthNumbers, previousMonth, revenueBy, supportDays, trainerLoad, type Load, type Score, type WorkDay } from "@/lib/management";
@@ -22,6 +23,7 @@ const shortMonth = (m: string) => `${monthName(m).slice(0, 3)} ${m.slice(0, 4)}`
 export default async function ManagementPage({ searchParams }: PageProps<"/management">) {
   const me = await requireUser();
   if (me.role !== "admin") redirect("/");
+  const collections = await seesCollections(me);
   const params = await searchParams;
   const today = todayISO();
   const [snap, b2b, b2c, fb, fb2, people] = await Promise.all([
@@ -112,7 +114,7 @@ export default async function ManagementPage({ searchParams }: PageProps<"/manag
 
   return (
     <div className="space-y-5">
-      <PageHeader kicker="Admin" title="Management" lead={<>{monthName(month)} next to {monthName(before)}{month === current ? `. ${now.delivered} of ${now.b2b + now.b2c} sessions are delivered so far.` : "."}</>} actions={<Link href="/collections" className="btn">Collections</Link>} />
+      <PageHeader kicker="Admin" title="Management" lead={<>{monthName(month)} next to {monthName(before)}{month === current ? `. ${now.delivered} of ${now.b2b + now.b2c} sessions are delivered so far.` : "."}</>} actions={collections && <Link href="/collections" className="btn">Collections</Link>} />
       <form action="/management">
         <AutoSelect name="month" defaultValue={month} className="input w-48 py-1.5" aria-label="Month">
           {months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
