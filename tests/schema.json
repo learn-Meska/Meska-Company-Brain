@@ -299,5 +299,12 @@
     "expected_from",
     "expected_to",
     "created_at"
+  ],
+  "session_summaries": [
+    "kind",
+    "session_id",
+    "summary",
+    "feedback_count",
+    "created_at"
   ]
 }
