@@ -2,12 +2,14 @@
 import { sum, type FinanceStatusRow } from "./finance-status";
 import { nps } from "./survey";
 
-export type WorkDay = { kind: "b2b" | "b2c"; id: string; name: string; date: string; start: string; end: string; status: string; trainerId: string | null; trainerName: string | null };
+export type WorkDay = { kind: "b2b" | "b2c"; id: string; name: string; title?: string | null; date: string; start: string; end: string; status: string; trainerId: string | null; trainerName: string | null; cofacilitators?: string[]; shadowers?: string[]; backups?: string[] };
 export type Score = { kind: "b2b" | "b2c"; sessionId: string; recommend: number | null };
 
 const DEAD = ["cancelled", "rejected"];
 export const isTest = (s: string | null) => /^\s*QA([^a-z]|$)/i.test(s ?? "");
-export const liveDays = (days: WorkDay[]) => days.filter((d) => !DEAD.includes(d.status) && !isTest(d.name));
+// An onboarding session is not a training day: anything with the word in its title is left out of every number here.
+export const isOnboarding = (...titles: (string | null | undefined)[]) => titles.some((t) => /on[\s-]?boarding/i.test(t ?? ""));
+export const liveDays = (days: WorkDay[]) => days.filter((d) => !DEAD.includes(d.status) && !isTest(d.name) && !isOnboarding(d.name, d.title));
 const hours = (d: WorkDay) => {
   const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
   return Math.max(0, m(d.end) - m(d.start)) / 60;
@@ -55,6 +57,10 @@ export function trainerLoad(month: string, days: WorkDay[], scores: Score[]): Lo
     })
     .sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name));
 }
+
+// The same days as seen by the people beside the trainer: one entry per person, for trainerLoad.
+export const supportDays = (days: WorkDay[], role: "cofacilitators" | "shadowers" | "backups", names: Map<string, string>): WorkDay[] =>
+  days.flatMap((d) => [...new Set(d[role] ?? [])].map((id) => ({ ...d, trainerId: id, trainerName: names.get(id) ?? "Removed trainer" })));
 
 export function revenueBy(rows: FinanceStatusRow[], of: (r: FinanceStatusRow) => string) {
   const by = new Map<string, { label: string; days: number; total: number }>();
