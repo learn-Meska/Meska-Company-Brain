@@ -44,6 +44,8 @@
     "feedback_emailed_at",
     "shadower_id",
     "shadower_ids",
+    "backup_ids",
+    "trainer_forced",
     "cofacilitator_id",
     "meeting_link",
     "shooting_booked_at",
@@ -105,6 +107,7 @@
     "trainer_comment",
     "cofacilitator_id",
     "shadower_ids",
+    "backup_ids",
     "meeting_link",
     "shooting_booked_at",
     "shooting_booked_by"
@@ -274,6 +277,15 @@
     "created_by_role",
     "created_at",
     "updated_at"
+  ],
+  "training_availability": [
+    "kind",
+    "session_id",
+    "trainer_id",
+    "date",
+    "start_time",
+    "end_time",
+    "created_at"
   ],
   "feature_request_updates": [
     "id",

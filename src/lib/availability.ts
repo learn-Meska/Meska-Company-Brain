@@ -2,7 +2,9 @@ import "server-only";
 import { searchTrainers } from "./search";
 import { db } from "./supabase";
 import { hoursOverlap, slotsFor } from "./format";
-import { canCofacilitate, canShadow } from "./phase";
+import { canCofacilitate, canShadow, helpers, type SupportCols } from "./phase";
+import { saidFits, type SaidRow } from "./all-trainings";
+import type { DayStanding } from "./standing";
 import { getTrainerProfiles } from "./scoring";
 import { availabilityAnswer, trainerDayStatus, type CheckDay, type TrainerDayStatus } from "./availability-check";
 
@@ -22,14 +24,18 @@ export async function availabilityFor(days: CheckDay[]) {
   return availabilityAnswer(lists.map((l) => l.map((t) => t.id)));
 }
 
-// The assign screen: every active trainer, and for each day whether they are free, booked or unavailable.
+// Every active trainer, and for each day whether they are free, booked or unavailable, whether they said they're
+// available for that very day (training_availability), and where they are if booked. `id` is a booking or a B2C session.
 // Locks held by the day itself don't count (a day being reassigned doesn't block its own trainer).
 export async function trainerStatusesFor(days: { id: string; date: string; start: string; end: string }[]) {
   const dates = [...new Set(days.map((d) => d.date))];
-  const [profiles, { data: avail }, { data: locks }] = await Promise.all([
+  const none = Promise.resolve({ data: [] });
+  const [profiles, { data: avail }, { data: locks }, { data: b2c }, { data: saidRows }] = await Promise.all([
     getTrainerProfiles(),
-    dates.length ? db().from("availability").select("trainer_id, date, slot").in("date", dates) : Promise.resolve({ data: [] }),
-    dates.length ? db().from("booking_locks").select("trainer_id, date, slot, booking_id, bookings(start_time, end_time)").in("date", dates) : Promise.resolve({ data: [] }),
+    dates.length ? db().from("availability").select("trainer_id, date, slot").in("date", dates) : none,
+    dates.length ? db().from("booking_locks").select("trainer_id, date, slot, booking_id, bookings(program_name, day_number, start_time, end_time)").in("date", dates) : none,
+    dates.length ? db().from("b2c_sessions").select("id, program, cohort, session, date, start_time, end_time, trainer_id, cofacilitator_id, shadower_ids").in("date", dates).neq("status", "cancelled") : none,
+    dates.length ? db().from("training_availability").select("session_id, trainer_id, date, start_time, end_time").in("session_id", days.map((d) => d.id)) : none,
   ]);
   const key = (t: string, d: string) => `${t}|${d}`;
   const free = new Map<string, Set<string>>();
@@ -41,20 +47,32 @@ export async function trainerStatusesFor(days: { id: string; date: string; start
   const trainers = profiles
     .filter((t) => t.active)
     .map((t) => ({ id: t.id, full_name: t.full_name, tier: t.tier ? { name: t.tier.name, color: t.tier.color } : null, total: t.total, phase: t.phase, canSupport: { cofacilitator: canCofacilitate(t), shadower: canShadow(t) } }));
+  type Lock = { trainer_id: string; date: string; slot: string; booking_id: string; bookings: { program_name: string; day_number: number; start_time: string; end_time: string } | null };
+  type Session = { id: string; program: string; cohort: string; session: string; date: string; start_time: string; end_time: string; trainer_id: string | null } & SupportCols;
   return {
     trainers,
     days: days.map((d) => {
       const slots = slotsFor(d.start, d.end);
       const booked = new Map<string, Set<string>>();
-      for (const l of (locks ?? []) as unknown as { trainer_id: string; date: string; slot: string; booking_id: string; bookings: { start_time: string; end_time: string } | null }[]) {
-        // only bookings whose hours overlap this day's time keep a trainer busy
-        if (l.date !== d.date || l.booking_id === d.id || !hoursOverlap(d.start, d.end, l.bookings)) continue;
-        if (!booked.has(l.trainer_id)) booked.set(l.trainer_id, new Set());
-        booked.get(l.trainer_id)!.add(l.slot);
+      const on: Record<string, string> = {};
+      const take = (who: string, slot: string, what: string) => {
+        if (!booked.has(who)) booked.set(who, new Set());
+        booked.get(who)!.add(slot);
+        on[who] ??= what;
+      };
+      // only trainings whose hours overlap this day's time keep a trainer busy
+      for (const l of (locks ?? []) as unknown as Lock[]) {
+        if (l.date !== d.date || l.booking_id === d.id || !slots.includes(l.slot as (typeof slots)[number]) || !hoursOverlap(d.start, d.end, l.bookings)) continue;
+        take(l.trainer_id, l.slot, l.bookings ? `${l.bookings.program_name} — Day ${l.bookings.day_number}` : "another training");
+      }
+      for (const s of (b2c ?? []) as Session[]) {
+        if (s.date !== d.date || s.id === d.id || !hoursOverlap(d.start, d.end, s)) continue;
+        for (const who of [s.trainer_id, ...helpers(s)]) if (who && slots.length) take(who, slots[0], `${s.program} ${s.cohort} - ${s.session}`);
       }
       const status: Record<string, TrainerDayStatus> = {};
       for (const t of trainers) status[t.id] = trainerDayStatus(slots, free.get(key(t.id, d.date)), booked.get(t.id));
-      return { id: d.id, slots, status };
+      const said = ((saidRows ?? []) as SaidRow[]).filter((r) => r.session_id === d.id && saidFits(r, { date: d.date, start_time: d.start, end_time: d.end })).map((r) => r.trainer_id);
+      return { id: d.id, slots, status, said, on } satisfies DayStanding & { id: string; slots: string[] };
     }),
   };
 }

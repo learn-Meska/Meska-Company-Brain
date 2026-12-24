@@ -12,7 +12,7 @@ import { trainerStatusesFor } from "@/lib/availability";
 import { supportIsPast, supportNames, supportOf } from "@/lib/support";
 import { AssignPanel } from "@/components/assign-panel";
 import { db } from "@/lib/supabase";
-import { ACTIVE_STATUSES, fmtDate, fmtDateTime, hoursOverlap, todayISO } from "@/lib/format";
+import { ACTIVE_STATUSES, fmtDate, fmtDateTime, todayISO } from "@/lib/format";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 import { getSetting } from "@/lib/scoring";
 import { cancelBooking, updateContact } from "../actions";
@@ -29,6 +29,9 @@ import { editsLocation, whereEditable } from "@/lib/location-edit";
 import { setTrainingLocation } from "../location-actions";
 import { seesTeamFeedback } from "@/lib/team-feedback";
 import { ChangeRequestBanner, ChangeRequestSection } from "@/components/change-requests";
+import { BackupCard } from "@/components/backup-card";
+import { bookingBackups } from "@/lib/backup";
+import { byStanding, standingNote } from "@/lib/standing";
 import { trainingChangeRequests } from "@/lib/change-requests";
 
 const fmtDateShort = (d: string) => fmtDate(d, { weekday: "short", day: "numeric", month: "short" });
@@ -68,29 +71,22 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
     ? await Promise.all([trainerStatusesFor([{ id: b.id, date: b.date, start: b.start_time.slice(0, 5), end: b.end_time.slice(0, 5) }]), supportNames([b])])
     : [null, new Map<string, string>()];
   const onDay = [b.trainer_id, ...helpers(b)];
-  // Where someone already is at this time, so they can still be added with a note.
-  const busy = new Map<string, string>();
-  if (canPickSupport) {
-    const { data: locks } = await db().from("booking_locks").select("trainer_id, booking_id, bookings(program_name, day_number, start_time, end_time)").eq("date", b.date).in("slot", b.slots).neq("booking_id", b.id);
-    for (const l of (locks ?? []) as unknown as { trainer_id: string; bookings: { program_name: string; day_number: number; start_time: string; end_time: string } | null }[])
-      if (l.bookings && hoursOverlap(b.start_time, b.end_time, l.bookings)) busy.set(l.trainer_id, `${l.bookings.program_name} — Day ${l.bookings.day_number}`);
-  }
   const supportRole = (role: SupportRole) => {
     const ids = supportOf(b, role);
     return {
       current: ids.map((id) => ({ id, name: people.get(id) ?? SUPPORT[role].label })),
       // a shadower can't be added twice; the co-facilitator's own name stays in their dropdown
-      options: (statuses?.trainers ?? [])
+      // available first; someone on another training at this time can still be added
+      options: [...(statuses?.trainers ?? [])]
+        .sort(statuses ? byStanding(statuses.days[0]) : undefined)
         .filter((t) => t.canSupport[role] && ((!SUPPORT[role].many && ids.includes(t.id)) || !onDay.includes(t.id)))
-        .map((t) => {
-          const st = statuses!.days[0].status[t.id];
-          return { id: t.id, full_name: t.full_name, note: st === "booked" ? `also on ${busy.get(t.id) ?? "another training"} at this time` : st === "free" ? "available" : "availability not added" };
-        }),
+        .map((t) => ({ id: t.id, full_name: t.full_name, note: standingNote(statuses!.days[0], t.id) })),
     };
   };
   // In the Edit training box when it's shown and editable; on its own otherwise.
   const supportInEdit = canPickSupport && showEdit && canChange;
   const support = (embedded: boolean) => <SupportCard bookingId={b.id} past={supportIsPast(b)} embedded={embedded} roles={{ cofacilitator: supportRole("cofacilitator"), shadower: supportRole("shadower") }} />;
+  const backups = await bookingBackups(b, can(me, "te.assign"));
   const showReason = me.role === "admin";
   return (
     <div className="space-y-5">
@@ -112,6 +108,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
       {b.deal_id && <DealCard dealId={b.deal_id} bookingId={b.id} showValue={can(me, "te.deal_value") || can(me, "growth.deal_value")} canEditParticipants={can(me, "te.edit") || can(me, "growth.new_deal")} />}
 
       {canPickSupport && !supportInEdit && support(false)}
+      {backups && <BackupCard kind="b2b" dayId={b.id} {...backups} />}
 
       <ChangeRequestSection bookingId={b.id} data={changes} viewer={viewer} canChangeItself={canChange || canCancel} />
 
@@ -161,7 +158,7 @@ export default async function BookingPage({ params, searchParams }: PageProps<"/
             <>
             <p className="mb-3 text-xs text-muted">
               {can(me, "te.edit")
-                ? "Change the date or time and pick from the trainers free then. A new trainer, or a new date for a confirmed trainer, is asked to confirm, and everyone on the training is notified of what changed."
+                ? "Change the date or time and pick a trainer (available ones come first). A new trainer, or a new date for a confirmed trainer, is asked to confirm, and everyone on the training is notified of what changed."
                 : "Change the date, time or location. You'll see whether the trainer can still make it; everyone on the training is notified of what changed. Training Excellence assigns the trainer."}
             </p>
             <EditTrainingForm

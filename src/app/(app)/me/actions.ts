@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { requireTrainer } from "@/lib/auth";
 import { db } from "@/lib/supabase";
 import { audit, notify, usersWithRoles } from "@/lib/notify";
-import { friendlyError, fmtDate, isMonth, todayISO } from "@/lib/format";
+import { canSayAvailable, GLANCE_BOOKING_STATUSES, isQa } from "@/lib/all-trainings";
+import { friendlyError, fmtDate, isMonth, isUuid, todayISO } from "@/lib/format";
 
 type Cell = { date: string; slot: "morning" | "evening" };
 
@@ -59,4 +60,30 @@ export async function saveAvailability(month: string, cells: Cell[], submit: boo
   revalidatePath("/me/availability");
   if (blocked.length) return { error: `You are already booked for this day: ${blocked.join(", ")}. Those slots were kept.` };
   return { ok: submit ? "Availability saved and confirmed for the month." : "Availability saved." };
+}
+
+// "I am available for this" on the All trainings calendar: one trainer for one B2B day or B2C session still to come.
+// It only puts them first in Training Excellence's lists; it doesn't assign them. `on` false takes it back.
+export async function sayAvailable(kind: string, id: string, on: boolean): Promise<{ error: string } | { ok: true }> {
+  const me = await requireTrainer();
+  if ((kind !== "b2b" && kind !== "b2c") || !isUuid(id)) return { error: "Training not found." };
+  if (!on) {
+    const { error } = await db().from("training_availability").delete().eq("kind", kind).eq("session_id", id).eq("trainer_id", me.trainer_id);
+    if (error) return { error: "Couldn't save. Please try again." };
+    revalidatePath("/me/all-trainings");
+    return { ok: true };
+  }
+  const { data } =
+    kind === "b2b"
+      ? await db().from("bookings").select("date, start_time, end_time, status, trainer_id, program_name").eq("id", id).maybeSingle()
+      : await db().from("b2c_sessions").select("date, start_time, end_time, status, trainer_id, program_name:program").eq("id", id).maybeSingle();
+  const x = data as { date: string; start_time: string; end_time: string; status: string; trainer_id: string | null; program_name: string } | null;
+  if (!x || isQa(x.program_name) || (kind === "b2b" ? !GLANCE_BOOKING_STATUSES.includes(x.status) : x.status === "cancelled")) return { error: "This training was cancelled or removed. Refresh the page." };
+  if (!canSayAvailable(x, me.trainer_id, todayISO())) return { error: x.trainer_id === me.trainer_id ? "You're already the trainer of this one." : "This training already happened." };
+  const { error } = await db()
+    .from("training_availability")
+    .upsert({ kind, session_id: id, trainer_id: me.trainer_id, date: x.date, start_time: x.start_time, end_time: x.end_time }, { onConflict: "kind,session_id,trainer_id" });
+  if (error) return { error: "Couldn't save. Please try again." };
+  revalidatePath("/me/all-trainings");
+  return { ok: true };
 }

@@ -29,6 +29,8 @@ import { FeedbackShare } from "@/components/feedback-share";
 import { siteUrl } from "@/lib/email";
 import { takesFeedback } from "@/lib/feedback-mode";
 import { supportLines, supportNames } from "@/lib/support";
+import { BackupCard } from "@/components/backup-card";
+import { bookingBackups } from "@/lib/backup";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 import { getSetting } from "@/lib/scoring";
 import { db } from "@/lib/supabase";
@@ -130,6 +132,10 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
       </>
     ) : null;
 
+  // the next day still to come opens first on the Backup trainers card
+  const nextDay = days.find((d) => isLive(d) && !d.finished_at && d.date >= today);
+  const backups = nextDay ? await bookingBackups(nextDay, can(me, "te.assign"), days) : null;
+
   // today's day of this training, which an admin can record
   const toRecord = me.role === "admin" ? days.find((d) => d.date === today && recordable(d.status)) : undefined;
 
@@ -161,6 +167,8 @@ export default async function TrainingPage({ params }: PageProps<"/dashboard/[id
           <AssignPanel bookingId={toAssign.id} samePref={toAssign.same_trainer_pref} />
         </section>
       )}
+
+      {backups && nextDay && <BackupCard kind="b2b" dayId={nextDay.id} {...backups} />}
 
       <section className="card overflow-x-auto p-0">
         <h2 className="h2 px-5 pb-3 pt-5">Training days</h2>

@@ -20,9 +20,9 @@ import { db } from "@/lib/supabase";
 
 type Row = {
   id: string; program: string; cohort: string; session: string; format: string; location: string | null; meeting_link: string | null; delivered: boolean | null; date: string; start_time: string; end_time: string;
-  status: string; trainer_id: string | null; trainer_name: string | null; cofacilitator_id: string | null; shadower_ids: string[] | null;
+  status: string; trainer_id: string | null; trainer_name: string | null; cofacilitator_id: string | null; shadower_ids: string[] | null; backup_ids: string[] | null;
 };
-const SELECT = "id, program, cohort, session, format, location, meeting_link, delivered, date, start_time, end_time, status, trainer_id, trainer_name, cofacilitator_id, shadower_ids";
+const SELECT = "id, program, cohort, session, format, location, meeting_link, delivered, date, start_time, end_time, status, trainer_id, trainer_name, cofacilitator_id, shadower_ids, backup_ids";
 type Trainer = { id: string; full_name: string; email: string | null; user_id: string | null; active: boolean };
 
 async function load(id: string) {
@@ -269,7 +269,7 @@ export async function setB2CLocation(fd: FormData): Promise<{ error: string } | 
   for (const x of done)
     await audit(me.id, "b2c_location_changed", null, { session: x.id, title: b2cTitle(x), from: x.location, to: where.location, link_from: x.meeting_link, link_to: where.meeting_link });
   const byPerson = new Map<string, Row[]>();
-  for (const x of done) for (const t of [x.trainer_id, x.cofacilitator_id, ...(x.shadower_ids ?? [])]) if (t) byPerson.set(t, [...(byPerson.get(t) ?? []), x]);
+  for (const x of done) for (const t of [x.trainer_id, x.cofacilitator_id, ...(x.shadower_ids ?? []), ...(x.backup_ids ?? [])]) if (t) byPerson.set(t, [...(byPerson.get(t) ?? []), x]);
   const people = await trainers([...byPerson.keys()]);
   for (const [tid, xs] of byPerson) {
     const shown = { ...xs[0], location: where.location, meeting_link: where.meeting_link };

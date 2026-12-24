@@ -12,10 +12,14 @@ import { trainerStatusesFor } from "@/lib/availability";
 import { b2cHelpers, b2cSupportOf } from "@/lib/b2c-assign";
 import { seesB2CTicket } from "@/lib/b2c-ticket";
 import { b2cUploadProblem, deletesB2CFiles } from "@/lib/b2c-files";
-import { fmtDateTime, hoursOverlap, isUuid, todayISO } from "@/lib/format";
+import { fmtDate, fmtDateTime, isUuid, todayISO } from "@/lib/format";
 import { mayRecord, recordable, recordingWindow } from "@/lib/recording";
 import { SUPPORT, SUPPORT_ROLES, type SupportRole } from "@/lib/phase";
 import { supportNames } from "@/lib/support";
+import { BackupCard } from "@/components/backup-card";
+import { backupCard } from "@/lib/backup";
+import { upcomingForBackups } from "@/lib/backup-rules";
+import { byStanding, standingNote } from "@/lib/standing";
 import { db } from "@/lib/supabase";
 
 type Log = { id: string; action: string; details: Record<string, unknown> | null; created_at: string; app_users: { full_name: string } | null };
@@ -32,6 +36,7 @@ function logLine(l: Log) {
     case "b2c_cofacilitator_removed": return `removed the co-facilitator ${who("cofacilitator")}`;
     case "b2c_shadower_assigned": return `added ${who("shadower")} as shadower`;
     case "b2c_shadower_removed": return `removed the shadower ${who("shadower")}`;
+    case "b2c_backup_set": return `set the backup trainers: ${who("backups")}`;
     case "b2c_confirmed": return "confirmed the session";
     case "b2c_declined": return "declined the session";
     case "b2c_location_changed": return `changed the location to ${who("to") || "to be confirmed"}${who("link_to") ? " (with a Zoom link)" : ""}`;
@@ -58,38 +63,42 @@ export default async function B2CSessionPage({ params }: PageProps<"/b2c/[id]">)
 
   let trainerCard = null;
   let supportCard = null;
+  let backups = null;
   if (manage) {
     const [statuses, people] = await Promise.all([
       trainerStatusesFor([{ id: s.id, date: s.date, start: s.start_time.slice(0, 5), end: s.end_time.slice(0, 5) }]),
       supportNames([s]),
     ]);
-    // where each trainer already is at this time (B2B days), so the lists can say so
     const day = statuses.days[0];
-    const busy = new Map<string, string>();
-    if (day.slots.length) {
-      const { data: locks } = await db().from("booking_locks").select("trainer_id, bookings(program_name, day_number, start_time, end_time)").eq("date", s.date).in("slot", day.slots);
-      for (const l of (locks ?? []) as unknown as { trainer_id: string; bookings: { program_name: string; day_number: number; start_time: string; end_time: string } | null }[])
-        if (l.bookings && hoursOverlap(s.start_time, s.end_time, l.bookings)) busy.set(l.trainer_id, `${l.bookings.program_name} — Day ${l.bookings.day_number}`);
-    }
-    const note = (tid: string) => (busy.has(tid) ? `also on ${busy.get(tid)} at this time` : day.status[tid] === "free" ? "available" : "availability not added");
-    const option = (t: { id: string; full_name: string }): SupportOption => ({ id: t.id, full_name: t.full_name, note: note(t.id) });
+    // available first; everyone else stays in the lists, saying why not
+    const option = (t: { id: string; full_name: string }): SupportOption => ({ id: t.id, full_name: t.full_name, note: standingNote(day, t.id) });
+    const ranked = [...statuses.trainers].sort(byStanding(day));
     const onSession = [s.trainer_id, ...b2cHelpers(s)];
     trainerCard = (
       <B2CTrainerCard
         id={s.id}
         past={past}
         current={s.trainer_id ? { id: s.trainer_id, name: s.trainer_name ?? "Trainer" } : null}
-        options={statuses.trainers.filter((t) => t.id === s.trainer_id || !b2cHelpers(s).includes(t.id)).map(option)}
+        options={ranked.filter((t) => t.id === s.trainer_id || !b2cHelpers(s).includes(t.id)).map(option)}
       />
     );
     const role = (r: SupportRole) => {
       const ids = b2cSupportOf(s, r);
       return {
         current: ids.map((x) => ({ id: x, name: people.get(x) ?? SUPPORT[r].label })),
-        options: statuses.trainers.filter((t) => t.canSupport[r] && ((!SUPPORT[r].many && ids.includes(t.id)) || !onSession.includes(t.id))).map(option),
+        options: ranked.filter((t) => t.canSupport[r] && ((!SUPPORT[r].many && ids.includes(t.id)) || !onSession.includes(t.id))).map(option),
       };
     };
     supportCard = <SupportCard bookingId={s.id} past={past} action={setB2CSupport} noun="session" roles={Object.fromEntries(SUPPORT_ROLES.map((r) => [r, role(r)])) as Record<SupportRole, ReturnType<typeof role>>} />;
+  }
+
+  if (manage) {
+    // this session, and the rest of the cohort still to come ("every upcoming session")
+    const { data: cohort } = await db().from("b2c_sessions").select("id, session, date, start_time, end_time, status, delivered, trainer_id, backup_ids").eq("program", s.program).eq("cohort", s.cohort).neq("status", "cancelled").order("date").order("start_time");
+    const today = todayISO();
+    const coming = ((cohort ?? []) as Pick<B2CTicketRow, "id" | "session" | "date" | "start_time" | "end_time" | "status" | "delivered" | "trainer_id" | "backup_ids">[]).filter((x) => x.id === s.id || upcomingForBackups({ ...x, done: x.delivered }, today));
+    const card = await backupCard(coming.map((x) => ({ ...x, label: `${x.session} · ${fmtDate(x.date, { weekday: "short", day: "numeric", month: "short" })}` })));
+    backups = <BackupCard kind="b2c" dayId={s.id} {...card} upcoming={coming.filter((x) => upcomingForBackups({ ...x, done: x.delivered }, today)).map((x) => x.id)} />;
   }
 
   const { data: logs } = team ? await db().from("audit_log").select("id, action, details, created_at, app_users(full_name)").eq("details->>session", s.id).order("created_at") : { data: [] };
@@ -111,6 +120,7 @@ export default async function B2CSessionPage({ params }: PageProps<"/b2c/[id]">)
       {editsLocation(me) && whereEditable(s, todayISO()) && <LocationCard id={s.id} location={s.location} meetingLink={s.meeting_link} action={setB2CLocation} many noun="session" />}
       {trainerCard}
       {supportCard}
+      {backups}
       {team && history.length > 0 && (
         <section className="card">
           <h2 className="h2 mb-3">History</h2>
