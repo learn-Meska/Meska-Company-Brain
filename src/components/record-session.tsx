@@ -16,8 +16,8 @@ const useNow = () => useSyncExternalStore(tick, () => Math.floor(Date.now() / 10
 
 // Shown to the session's assigned trainer and to admins. The audio should hold the trainer's voice only, so the trainer
 // (`own`) records just their microphone; the computer's sound, with everyone on Zoom, is offered to an admin only. The Start button appears 10 minutes before the session.
-export function RecordSession({ kind, id, opens, closes, own }: { kind: RecordKind; id: string; opens: number; closes: number; own: boolean }) {
-  const [rec] = useState(() => new SessionRecorder(kind, id));
+export function RecordSession({ kind, id, opens, ends, closes, own }: { kind: RecordKind; id: string; opens: number; ends: number; closes: number; own: boolean }) {
+  const [rec] = useState(() => new SessionRecorder(kind, id, ends));
   const s = useSyncExternalStore(rec.subscribe, rec.snapshot, () => IDLE);
   const now = useNow();
   useEffect(() => rec.open(), [rec]);
@@ -44,7 +44,10 @@ export function RecordSession({ kind, id, opens, closes, own }: { kind: RecordKi
         {s.on ? (
           <button className="btn-danger" onClick={() => rec.stop()}>Stop recording</button>
         ) : open && s.ready ? (
-          <button className="btn" disabled={s.busy} onClick={() => void rec.start()}>{s.busy ? (s.sound ? "Choose what to share…" : "Allow the microphone…") : s.problem || (s.waiting && !s.stopped) ? "Resume recording" : s.sent || s.waiting ? "Record more" : "Start recording"}</button>
+          <div className="flex flex-wrap items-center gap-2">
+            {s.resuming && <button className="btn-quiet" onClick={() => rec.callOff()}>Don&apos;t resume</button>}
+            <button className="btn" disabled={s.busy} onClick={() => void rec.start()}>{s.busy && s.resuming ? "Resuming…" : s.busy ? (s.sound ? "Choose what to share…" : "Allow the microphone…") : s.problem || (s.waiting && !s.stopped) ? "Resume recording" : s.sent || s.waiting ? "Record more" : "Start recording"}</button>
+          </div>
         ) : null}
       </div>
       {open && !s.ready && <p className="mt-3 text-sm text-warn">This session is open in another tab. Record from that tab, or close it.</p>}
@@ -71,6 +74,11 @@ export function RecordSession({ kind, id, opens, closes, own }: { kind: RecordKi
         </div>
       )}
       {s.quiet && <p className="mt-2 text-sm text-warn" role="alert">No sound is coming in. Check that the microphone is on, or choose another one above.</p>}
+      {s.on && s.resumedAt > 0 && (
+        <p className="mt-3 rounded-lg bg-ds-subtle p-3 text-sm text-ds-heading" role="alert">
+          <b>Recording again since {at(s.resumedAt)}.</b> It had stopped, so it started again on its own. If the session is over, press Stop recording.
+        </p>
+      )}
       {s.problem && <p className="mt-3 text-sm text-bad" role="alert">{s.problem}</p>}
       {(s.waiting > 0 || s.sent > 0) && (
         <p className="mt-3 text-sm text-ds-text" aria-live="polite">

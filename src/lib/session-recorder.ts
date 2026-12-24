@@ -1,7 +1,7 @@
 "use client";
 
 import { createRecordingUpload, saveRecording } from "@/app/(app)/me/recording-actions";
-import { recordingExt, recordingName, wasAsleep, type RecordKind } from "./recording";
+import { recordingExt, recordingName, resumesItself, wasAsleep, type RecordKind } from "./recording";
 import { uploadResumable } from "./resumable-upload";
 
 // Records the microphone, and the laptop's own sound when asked, on a session's page and sends it to the system while the session runs.
@@ -11,6 +11,8 @@ const PART_MS = 15 * 60_000;
 const PIECE_MS = 5_000;
 // Wi-Fi often needs a few seconds after the laptop wakes, so the first tries come quickly.
 const RETRY_MS = [2_000, 4_000, 8_000, 15_000];
+// After sleep a USB or Bluetooth microphone can take a while to come back.
+const RESUME_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
 const MIC_KEY = "meska-recording-mic";
 
 type Part = { id: string; session: string; from: number; to: number; mime: string; path?: string };
@@ -26,11 +28,13 @@ export type RecorderState = {
   stopped: boolean; // the trainer pressed Stop
   sound: boolean; // also record what the laptop plays
   problem: string | null; // why it stopped or couldn't start
+  resuming: boolean; // it stopped by accident and is trying to start again by itself
+  resumedAt: number; // when it last started again by itself, 0 if it didn't
   waiting: number; // parts not yet in the system
   sent: number;
   uploadError: string | null;
 };
-export const IDLE: RecorderState = { ready: false, on: false, busy: false, since: 0, level: 0, quiet: false, mic: "", mics: [], stopped: false, sound: false, problem: null, waiting: 0, sent: 0, uploadError: null };
+export const IDLE: RecorderState = { ready: false, on: false, busy: false, since: 0, level: 0, quiet: false, mic: "", mics: [], stopped: false, sound: false, problem: null, resuming: false, resumedAt: 0, waiting: 0, sent: 0, uploadError: null };
 
 /* ---------- The browser's own storage ---------- */
 const wrap = <T,>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
@@ -90,13 +94,16 @@ export class SessionRecorder {
   private audio: AudioContext | null = null;
   private meter: ReturnType<typeof setInterval> | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
+  private resumeTimer: ReturnType<typeof setTimeout> | null = null;
+  private tries = 0;
+  private why = ""; // what stopped it, while it tries to start again
   private sending = false;
   private failures = 0;
   private writes = new Map<string, Promise<unknown>>(); // sound still being written, by part
   private closers: (() => void)[] = [];
   private lock: WakeLockSentinel | null = null;
 
-  constructor(private kind: RecordKind, private id: string) {
+  constructor(private kind: RecordKind, private id: string, private ends: number) {
     this.key = `${kind}:${id}`;
   }
 
@@ -116,7 +123,7 @@ export class SessionRecorder {
     }).catch(() => {});
     const on = (t: EventTarget, name: string, f: (e: Event) => void, o?: boolean) => { t.addEventListener(name, f, o); this.closers.push(() => t.removeEventListener(name, f, o)); };
     on(window, "online", () => void this.send());
-    on(document, "visibilitychange", () => { if (document.visibilityState === "visible") { this.checkAwake(); if (this.state.on) void this.keepScreenOn(); void this.send(); } });
+    on(document, "visibilitychange", () => { if (document.visibilityState === "visible") { this.checkAwake(); if (this.state.on) void this.keepScreenOn(); this.resumeSoon(); void this.send(); } });
     on(window, "beforeunload", (e) => { if (this.state.on || this.state.waiting) e.preventDefault(); });
     // While recording, a link on this page opens in a new tab: leaving the page would stop the recording.
     on(document, "click", (e) => {
@@ -126,9 +133,10 @@ export class SessionRecorder {
       e.stopPropagation();
       window.open(a.href, "_blank", "noopener");
     }, true);
-    if (navigator.mediaDevices) on(navigator.mediaDevices, "devicechange", () => void this.listMics());
+    if (navigator.mediaDevices) on(navigator.mediaDevices, "devicechange", () => { void this.listMics(); this.resumeSoon(); });
     return () => {
       this.halt(null);
+      this.dontResume();
       if (this.retry) clearTimeout(this.retry);
       this.closers.splice(0).forEach((f) => f());
       gone.abort();
@@ -204,7 +212,7 @@ export class SessionRecorder {
 
   private soundLost() {
     this.checkAwake();
-    if (!this.state.on || !this.stream) return; // it was a sleep: Resume asks for the sound again
+    if (!this.state.on || !this.stream) return; // it was a sleep
     this.keepSound(false);
     this.swap(this.stream, null);
     this.set({ problem: "The computer's sound is no longer shared, so only the microphone is recorded now. Tick the box to share it again." });
@@ -214,7 +222,7 @@ export class SessionRecorder {
     this.stream = stream;
     this.sound = sound;
     this.audio = new AudioContext();
-    stream.getAudioTracks()[0].onended = () => this.halt("The microphone was disconnected, so the recording stopped. Check it, then press Resume recording.");
+    stream.getAudioTracks()[0].onended = () => { this.checkAwake(); if (this.state.on) this.cut("The microphone was disconnected, so the recording stopped. What was recorded before that is saved."); };
     this.source = stream;
     if (sound) {
       sound.getAudioTracks()[0].onended = () => this.soundLost();
@@ -238,9 +246,11 @@ export class SessionRecorder {
     for (const s of old) if (s && s !== stream && s !== sound) end(s);
   }
 
-  async start() {
+  // `itself`: after a sleep, without anyone pressing a button.
+  async start(itself = false) {
     if (this.state.on || this.state.busy || !this.state.ready) return;
-    this.set({ busy: true, problem: null });
+    if (!itself) this.dontResume();
+    this.set(itself ? { busy: true } : { busy: true, problem: null });
     let sound: MediaStream | null = null;
     try {
       if (!navigator.mediaDevices || typeof MediaRecorder === "undefined") {
@@ -248,25 +258,65 @@ export class SessionRecorder {
         return;
       }
       // first, while the click still counts: the browser only offers sharing right after one
-      if (this.state.sound) {
+      // (so a recording that starts by itself has the microphone only)
+      if (this.state.sound && !itself) {
         try { sound = await this.openSound(); } catch (e) { this.set({ busy: false, problem: soundProblem(e) }); return; }
       }
       const stream = await this.openMic(this.state.mic);
       if (!this.state.ready) { end(stream); if (sound) end(sound); return; } // the page closed meanwhile
+      if (itself && !this.state.resuming) { end(stream); this.set({ busy: false }); return; } // called off meanwhile
+      const lostSound = itself && this.state.sound;
+      if (lostSound) this.keepSound(false);
       this.use(stream, sound);
       const used = stream.getAudioTracks()[0].getSettings().deviceId;
       if (used) this.state = { ...this.state, mic: used };
-      this.set({ on: true, stopped: false, busy: false, since: Date.now(), quiet: false });
+      this.dontResume();
+      this.set({ on: true, stopped: false, busy: false, since: Date.now(), quiet: false, resumedAt: itself ? Date.now() : 0, problem: lostSound ? "Only the microphone is recorded now. Tick the box to add the computer's sound again." : null });
       void this.listMics();
       void this.keepScreenOn();
     } catch (e) {
       if (sound) end(sound);
       this.release();
-      this.set({ busy: false, on: false, problem: micProblem(e) });
+      const refused = e instanceof DOMException && e.name === "NotAllowedError";
+      if (!itself || refused) this.dontResume();
+      this.set({ busy: false, on: false, ...(!itself || refused ? { problem: micProblem(e) } : {}) });
+      if (itself && !refused) this.tryAgain();
     }
   }
 
-  stop() { this.halt(null); this.set({ stopped: true }); }
+  stop() { this.halt(null); this.dontResume(); this.set({ stopped: true, resumedAt: 0 }); }
+
+  /* Starting again by itself. Only for a recording that was cut short: Stop, or closing the page, calls it off. */
+  private cut(why: string) {
+    const again = resumesItself(this.ends, Date.now());
+    this.why = why;
+    this.halt(`${why} ${again ? "It starts again on its own as soon as the microphone is ready." : "Press Resume recording to continue."}`);
+    if (!again) return;
+    this.tries = 0;
+    this.set({ resuming: true });
+    this.tryAgain();
+  }
+  private tryAgain() {
+    if (!this.state.resuming) return;
+    if (this.resumeTimer) clearTimeout(this.resumeTimer);
+    this.resumeTimer = setTimeout(() => this.resume(), RESUME_MS[Math.min(this.tries++, RESUME_MS.length - 1)]);
+  }
+  private resume() {
+    if (!this.state.resuming) return;
+    // checked at every try: the laptop may have slept again until after the session
+    if (!resumesItself(this.ends, Date.now())) { this.dontResume(); this.set({ problem: `${this.why} Press Resume recording to continue.` }); return; }
+    if (this.state.busy) this.tryAgain();
+    else void this.start(true);
+  }
+  // A microphone was plugged in or the page is looked at again: no need to wait for the next try.
+  private resumeSoon() { if (this.state.resuming) { this.tries = 0; this.tryAgain(); } }
+  private dontResume() {
+    if (this.resumeTimer) clearTimeout(this.resumeTimer);
+    this.resumeTimer = null;
+    if (this.state.resuming) this.set({ resuming: false });
+  }
+  // The trainer calls it off while it waits.
+  callOff() { this.dontResume(); this.set({ stopped: true, problem: null }); }
 
   // Starts the next part. It starts before the last one ends, so no words are lost between them.
   private newPart() {
@@ -289,9 +339,9 @@ export class SessionRecorder {
         rec.stop();
       }
     };
-    rec.onerror = () => { if (this.rec === rec) this.halt("The recording stopped unexpectedly. Press Resume recording to continue."); };
+    rec.onerror = () => { if (this.rec === rec) this.cut("The recording stopped unexpectedly. What was recorded before that is saved."); };
     rec.onstop = () => {
-      if (this.rec === rec) this.halt("The recording stopped unexpectedly. Press Resume recording to continue.");
+      if (this.rec === rec) this.cut("The recording stopped unexpectedly. What was recorded before that is saved.");
       void this.writes.get(part.id)?.then(() => { this.writes.delete(part.id); void this.send(); });
     };
     rec.start(PIECE_MS);
@@ -300,7 +350,7 @@ export class SessionRecorder {
     this.lastPiece = Date.now();
   }
 
-  private slept() { this.halt("The laptop went to sleep, so the recording stopped. What was recorded before that is saved. Press Resume recording to continue."); }
+  private slept() { this.cut("The laptop went to sleep, so the recording stopped. What was recorded before that is saved."); }
   private checkAwake() { if (this.state.on && wasAsleep(this.lastPiece, Date.now())) this.slept(); }
 
   private halt(problem: string | null) {
