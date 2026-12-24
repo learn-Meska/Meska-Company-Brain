@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { ccFor, defaultMessage, FOLLOWUP, followUpEmail, growthPerson, MAX_MESSAGE, rowKey, rowKeys, teamFor, type Person } from "@/lib/collection-followup";
+import { seesCollections } from "@/lib/collections-access";
 import { sendEmail } from "@/lib/email";
 import { openPayments, type Snapshot } from "@/lib/finance-status";
 import { todayISO } from "@/lib/format";
@@ -16,7 +17,7 @@ const CHANGED = "This training changed in the finance sheet. Close this and relo
 
 async function load(key: string, status: string) {
   const me = await requireUser();
-  if (me.role !== "admin") redirect("/");
+  if (!(await seesCollections(me))) redirect("/");
   const [snap, set, batches] = await Promise.all([getSetting<Snapshot | null>("finance_snapshot", null), getSetting("collections_followup", FOLLOWUP), trainingBatches()]);
   const row = openPayments(snap?.rows ?? [], todayISO(), batches).find((r) => rowKey(r) === key);
   if (!row || row.status !== status) return { error: CHANGED };
