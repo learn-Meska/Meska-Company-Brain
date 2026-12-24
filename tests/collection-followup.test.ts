@@ -35,9 +35,9 @@ describe("the email", () => {
     expect(defaultMessage(row({ status: "partial", end: "2027-01-12", due: "2026-12-31" }))).toMatch(/^The December 2026 days of this training are finished/);
   });
   it("shows the training and escapes what people typed", () => {
-    const e = followUpEmail(row(), { name: "Aly Salama", message: "Hi <b>\nthere", sender: "Amr", sheet: "https://s.test" });
+    const e = followUpEmail(row(), { name: "Aly Salama", message: "Hi <b>\nthere", sender: "Amr" });
     expect(e.subject).toBe("Action needed: SO not created – EG <Bank> | December 2026");
     for (const x of ["Dear Aly,", "EG &lt;Bank&gt;", "Hi &lt;b&gt;<br>there", "EGP 400,000", "5 × EGP 80,000", "10 Dec 2026 to 15 Dec 2026"]) expect(e.html).toContain(x);
-    for (const x of ["Banking", "internal note"]) expect(e.html).not.toContain(x);
+    for (const x of ["Banking", "internal note", "docs.google.com", "<a "]) expect(e.html).not.toContain(x);
   });
 });

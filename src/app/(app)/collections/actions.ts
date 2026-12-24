@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { ccFor, defaultMessage, FOLLOWUP, followUpEmail, growthPerson, MAX_MESSAGE, rowKey, teamFor, type Person } from "@/lib/collection-followup";
 import { sendEmail } from "@/lib/email";
-import { FINANCE_SHEET, openPayments, type Snapshot } from "@/lib/finance-status";
+import { openPayments, type Snapshot } from "@/lib/finance-status";
 import { todayISO } from "@/lib/format";
 import { audit } from "@/lib/notify";
 import { getSetting } from "@/lib/scoring";
@@ -34,7 +34,7 @@ export async function previewFollowUp(key: string, status: string, to: string | 
   if ("error" in c) return { error: c.error };
   const person = to == null ? c.first : (c.people.find((p) => p.email === to) ?? null);
   const text = message == null ? defaultMessage(c.row) : String(message).slice(0, MAX_MESSAGE);
-  const mail = followUpEmail(c.row, { name: person?.name ?? "…", message: text, sender: c.me.full_name, sheet: FINANCE_SHEET });
+  const mail = followUpEmail(c.row, { name: person?.name ?? "…", message: text, sender: c.me.full_name });
   return { people: c.people, to: person?.email ?? "", message: text, cc: ccFor(person?.email ?? "", c.row.status, c.me.email, c.settings), ...mail };
 }
 
@@ -50,7 +50,7 @@ export async function sendFollowUp(fd: FormData) {
   const { data: last, error } = await db().from("audit_log").select("created_at").eq("action", "collection_followup_sent").eq("details->>key", key).order("created_at", { ascending: false }).limit(1);
   if (error) return { error: "Couldn't check earlier emails. Please try again." };
   if ((last?.[0]?.created_at ?? "") !== String(fd.get("last") ?? "")) return { error: "A follow-up for this training was just sent. Close this and reload the page." };
-  const mail = followUpEmail(c.row, { name: person.name, message, sender: c.me.full_name, sheet: FINANCE_SHEET });
+  const mail = followUpEmail(c.row, { name: person.name, message, sender: c.me.full_name });
   const cc = ccFor(person.email, c.row.status, c.me.email, c.settings);
   if (!(await sendEmail(person.email, mail.subject, mail.html, [], { cc: cc.join(", "), replyTo: c.me.email, noRetry: true }))) return { error: "The email couldn't be sent. Please try again." };
   await audit(c.me.id, "collection_followup_sent", null, { key, training: c.row.corporate, month: c.row.month, status: c.row.status, to: person.email, to_name: person.name });
