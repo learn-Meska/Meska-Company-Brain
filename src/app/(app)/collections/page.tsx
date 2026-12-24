@@ -1,0 +1,87 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { AutoSelect } from "@/components/auto-select";
+import { PageHeader } from "@/components/page-header";
+import { requireUser } from "@/lib/auth";
+import { egp, monthName, NEXT_STEP, openPayments, staleSheet, STATUS_TEXT, sum, type PayStatus, type Snapshot } from "@/lib/finance-status";
+import { fmtDate, fmtDateTime, todayISO } from "@/lib/format";
+import { getSetting } from "@/lib/scoring";
+
+const TONE: Record<PayStatus, string> = { collected: "bg-good-bg text-good", partial: "bg-warn-bg text-warn", so_issued: "bg-ice2 text-royal", no_so: "bg-bad-bg text-bad", blank: "bg-surface2 text-muted" };
+const OPEN: PayStatus[] = ["no_so", "so_issued", "partial", "blank"];
+const SHEET = "https://docs.google.com/spreadsheets/d/1TmsC4KhTwidgBJjZYPekFPcL3GbhvF6RETPHbqYbY6A";
+
+// Company admins: every finished training whose money isn't fully collected, from the finance sheet (look-only).
+export default async function CollectionsPage({ searchParams }: PageProps<"/collections">) {
+  const me = await requireUser();
+  if (me.role !== "admin") redirect("/");
+  const params = await searchParams;
+  const snap = await getSetting<Snapshot | null>("finance_snapshot", null);
+  if (!snap)
+    return (
+      <div className="space-y-5">
+        <PageHeader kicker="Admin" title="Collections" />
+        <p className="card py-12 text-center text-sm text-muted">The finance sheet hasn&apos;t been read yet.</p>
+      </div>
+    );
+  const all = openPayments(snap.rows, todayISO());
+  const growth = [...new Set(all.map((r) => r.growth).filter(Boolean))].sort();
+  const status = OPEN.find((s) => s === params.status) ?? "";
+  const who = growth.find((g) => g === params.growth) ?? "";
+  const rows = all.filter((r) => (!status || r.status === status) && (!who || r.growth === who));
+  const tile = (label: string, list: { total: number }[], hot = false) => (
+    <div className={`rounded-xl p-4 ${hot ? "stat-hot col-span-2 text-white" : "border border-ice2 bg-ice"}`}>
+      <div className={`whitespace-nowrap text-xl font-bold tabular-nums sm:text-2xl ${hot ? "" : "text-royal-deep"}`}>{egp(sum(list))}</div>
+      <div className={`text-[10.5px] font-medium uppercase tracking-wider ${hot ? "text-[#93C5FD]" : "text-[#3B82F6]"}`}>{label} · {list.length}</div>
+    </div>
+  );
+  return (
+    <div className="space-y-5">
+      <PageHeader kicker="Admin" title="Collections" lead="Finished trainings whose payment isn't fully collected, longest waiting first. Finance changes the status in the finance sheet." actions={<a href={SHEET} target="_blank" rel="noopener noreferrer" className="btn">Open the finance sheet</a>} />
+      {staleSheet(snap.synced_at, new Date().getTime()) && <p className="rounded-xl bg-warn-bg px-4 py-3 text-sm text-warn" role="alert">The finance sheet was last read on {fmtDateTime(snap.synced_at)}, so this list may be out of date.</p>}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        {tile("Not fully collected", all, true)}
+        {tile("SO not created", all.filter((r) => r.status === "no_so"))}
+        {tile("SO issued", all.filter((r) => r.status === "so_issued"))}
+        {tile("Partially collected", all.filter((r) => r.status === "partial"))}
+        {tile("No status in the sheet", all.filter((r) => r.status === "blank"))}
+      </div>
+      <form className="flex flex-wrap items-center gap-2" action="/collections">
+        <AutoSelect name="status" defaultValue={status} className="input w-52 py-1.5" aria-label="Status">
+          <option value="">Every status</option>
+          {OPEN.map((s) => <option key={s} value={s}>{STATUS_TEXT[s]}</option>)}
+        </AutoSelect>
+        <AutoSelect name="growth" defaultValue={who} className="input w-52 py-1.5" aria-label="Growth member">
+          <option value="">Every Growth member</option>
+          {growth.map((g) => <option key={g} value={g}>{g}</option>)}
+        </AutoSelect>
+        <noscript><button className="btn-ghost btn-sm">Show</button></noscript>
+        {(status || who) && <Link href="/collections" className="text-sm text-blue hover:underline">Show all</Link>}
+      </form>
+      {rows.length === 0 ? (
+        <p className="card py-12 text-center text-sm text-muted">{all.length ? "Nothing matches these filters." : "Every finished training is fully collected."}</p>
+      ) : (
+        <div className="card overflow-x-auto p-0">
+          <table className="table">
+            <thead><tr><th>Training</th><th>Month</th><th>Ended</th><th className="text-right!">Value</th><th>Status</th><th>Next step</th><th>Growth member</th><th>Finance notes</th></tr></thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i}>
+                  <td className="min-w-48 font-medium" dir="auto">{r.corporate}<div className="text-xs font-normal text-muted">{r.days} {r.days === 1 ? "day" : "days"} × {egp(r.rate)}</div></td>
+                  <td className="whitespace-nowrap">{monthName(r.month)}</td>
+                  <td className="whitespace-nowrap">{fmtDate(r.due, { day: "numeric", month: "short" })}<div className="text-xs text-muted">{r.late} {r.late === 1 ? "day" : "days"} ago</div></td>
+                  <td className="whitespace-nowrap text-right tabular-nums">{egp(r.total)}</td>
+                  <td><span className={`badge whitespace-nowrap ${TONE[r.status]}`}>{STATUS_TEXT[r.status]}</span></td>
+                  <td className="min-w-36">{NEXT_STEP[r.status as keyof typeof NEXT_STEP]}{r.pendingBy && <div className="text-xs text-muted">Pending by: {r.pendingBy}</div>}</td>
+                  <td>{r.growth || "—"}</td>
+                  <td className="min-w-40 text-xs text-muted" dir="auto">{r.note || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-xs text-muted">Finance sheet read on {fmtDateTime(snap.synced_at)}. Values are the full price of the training&apos;s days in that month: the sheet doesn&apos;t say how much of a partial payment came in. A training over two months has a row for each, and one with no end date in the sheet counts from the end of its month. June and July 2026 aren&apos;t here because their tabs have no payment status.</p>
+    </div>
+  );
+}

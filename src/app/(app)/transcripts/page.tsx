@@ -25,14 +25,15 @@ export default async function TranscriptsPage({ searchParams }: PageProps<"/tran
   const params = await searchParams;
   const today = todayISO();
 
-  const [days, deals, files, sessions, sessionFiles] = await Promise.all([
+  const [days, deals, files, sessions, sessionFiles, summaries] = await Promise.all([
     fetchAll<Day>((from, to) => db().from("bookings").select("id, deal_id, program_name, day_number, date, trainers(full_name)").eq("status", "confirmed").lte("date", today).order("id").range(from, to)),
     fetchAll<{ id: string; company_name: string | null }>((from, to) => db().from("deals").select("id, company_name").order("id").range(from, to)),
     fetchAll<File>((from, to) => db().from("booking_materials").select("id, booking_id, file_path, created_at").eq("kind", "brief").order("id").range(from, to)),
     fetchAll<Session>((from, to) => db().from("b2c_sessions").select("id, program, cohort, session, day_number, date, status, trainer_name").neq("status", "cancelled").lte("date", today).order("id").range(from, to)),
     fetchAll<SessionFile>((from, to) => db().from("b2c_materials").select("id, b2c_session_id, kind, file_path, created_at").in("kind", ["audio", "transcript"]).order("id").range(from, to)),
+    fetchAll<{ session_id: string }>((from, to) => db().from("session_summaries").select("session_id").order("session_id").range(from, to)),
   ]);
-  const failed = [days, deals, files, sessions, sessionFiles].find((r) => r.error);
+  const failed = [days, deals, files, sessions, sessionFiles, summaries].find((r) => r.error);
   if (failed) {
     console.error("[transcripts]", failed.error);
     return (
@@ -43,6 +44,7 @@ export default async function TranscriptsPage({ searchParams }: PageProps<"/tran
     );
   }
 
+  const summed = new Set(summaries.data.map((x) => x.session_id));
   const company = new Map(deals.data.map((d) => [d.id, d.company_name]));
   const transcript = new Map<string, Pick<File, "id" | "created_at">>();
   const audio = new Set<string>();
@@ -125,7 +127,7 @@ export default async function TranscriptsPage({ searchParams }: PageProps<"/tran
           <div className="card overflow-x-auto p-0">
             <table className="table">
               <thead>
-                <tr><th className="w-32">Date</th><th>Client / cohort</th><th>Training</th><th className="w-16">Day</th><th>Trainer</th><th className="w-52">Transcript</th></tr>
+                <tr><th className="w-32">Date</th><th>Client / cohort</th><th>Training</th><th className="w-16">Day</th><th>Trainer</th><th className="w-60">Transcript</th></tr>
               </thead>
               <tbody>
                 {list.map((r) => (
@@ -137,7 +139,10 @@ export default async function TranscriptsPage({ searchParams }: PageProps<"/tran
                     <td>{r.trainer ?? "—"}</td>
                     <td>
                       {transcript.has(r.id) ? (
-                        <a href={`/transcripts/${transcript.get(r.id)!.id}`} className="btn btn-sm">Download PDF</a>
+                        <div className="flex items-center gap-3">
+                          <a href={`/transcripts/${transcript.get(r.id)!.id}`} className="btn btn-sm whitespace-nowrap">Download PDF</a>
+                          {summed.has(r.id) && <Link href={`/summaries/${r.b2c ? "b2c" : "b2b"}/${r.id}`} className="text-sm text-blue hover:underline">Summary</Link>}
+                        </div>
                       ) : audio.has(r.id) ? (
                         <span className="badge bg-warn-bg text-warn">Transcribing at 5 PM</span>
                       ) : (

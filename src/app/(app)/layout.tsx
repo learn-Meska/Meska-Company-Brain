@@ -16,6 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const has = (k: string) => can(u, k);
   if (u.role !== "trainer") {
     if (has("te.dashboard")) items.push({ href: "/dashboard", label: "Dashboard" });
+    if (u.role === "admin") items.push({ href: "/management", label: "Management" }, { href: "/collections", label: "Collections" });
     if (seesTranscripts(u)) items.push({ href: "/transcripts", label: "Transcripts" });
     if (has("te.compensation")) items.push({ href: "/compensation", label: "Compensation" });
     // Training Excellence and admins follow every training on the dashboard; Growth sends deals and has its own list.
