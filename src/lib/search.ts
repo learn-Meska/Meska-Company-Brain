@@ -14,9 +14,11 @@ export type SearchInput = {
   excludeBookingId?: string;
   // Training Excellence picks: also trainers who haven't marked the slot; only those already booked are left out
   anyAvailability?: boolean;
+  // with anyAvailability: those already booked too, last and listed in bookedIds
+  bookedToo?: boolean;
 };
 
-export type SearchResult = { matches: TrainerProfile[]; slots: string[]; unavailableCount: number; freeIds?: string[] };
+export type SearchResult = { matches: TrainerProfile[]; slots: string[]; unavailableCount: number; freeIds?: string[]; bookedIds?: string[] };
 
 // Trainers who fit the profile filters and, when a date is given, are free in every slot the time touches.
 export async function searchTrainers(q: SearchInput): Promise<SearchResult> {
@@ -45,8 +47,8 @@ export async function searchTrainers(q: SearchInput): Promise<SearchResult> {
     const booked = new Set(locks.filter((l) => l.booking_id !== q.excludeBookingId).map((l) => l.trainer_id));
     const profiles = await getTrainerProfiles();
     // marked themselves available first, then by score (filterProfiles sorts by score and the sort is stable)
-    const matches = filterProfiles(profiles.filter((t) => !booked.has(t.id)), q).sort((a, b) => Number(freeIds.includes(b.id)) - Number(freeIds.includes(a.id)));
-    return { matches, slots, unavailableCount: profiles.length - matches.length, freeIds };
+    const matches = filterProfiles(profiles.filter((t) => q.bookedToo || !booked.has(t.id)), q).sort((a, b) => Number(booked.has(a.id)) - Number(booked.has(b.id)) || Number(freeIds.includes(b.id)) - Number(freeIds.includes(a.id)));
+    return { matches, slots, unavailableCount: profiles.length - matches.length, freeIds, bookedIds: [...booked] };
   }
   const profiles = await getTrainerProfiles(freeIds);
   const matches = filterProfiles(profiles, q);

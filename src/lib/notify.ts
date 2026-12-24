@@ -119,6 +119,10 @@ export type BookingRow = {
   // optional people besides the trainer (src/lib/phase.ts SUPPORT; no foreign keys, see the migrations)
   cofacilitator_id?: string | null;
   shadower_ids?: string[] | null;
+  // up to two backup trainers, in order (src/lib/backup-rules.ts)
+  backup_ids?: string[] | null;
+  // assigned although they were on another training at that time
+  trainer_forced?: boolean;
   same_trainer_pref: boolean;
   date: string;
   start_time: string;

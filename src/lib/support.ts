@@ -3,21 +3,30 @@ import { db } from "./supabase";
 import { esc, siteUrl } from "./email";
 import { fmtDate, fmtTime, hoursOverlap, todayISO, trainerTitle } from "./format";
 import { trainingIcs } from "./ics";
+import { backupIds, type BackupCols } from "./backup-rules";
 import { bookingRows, notify, stepFor, userById, type BookingRow } from "./notify";
 import { helpers, SUPPORT, SUPPORT_ROLES, supportIds, type SupportCols, type SupportRole } from "./phase";
 
 // The optional co-facilitator and shadowers of a training day.
 // No auth checks here, so never export these from a "use server" file.
 
-type Who = SupportCols;
+type Who = SupportCols & BackupCols;
 export const supportOf = supportIds;
 // Days someone supports, for .or(...): the id must be a checked uuid.
 export const supportFilter = (trainerId: string) => `cofacilitator_id.eq.${trainerId},shadower_ids.cs.{${trainerId}}`;
+// The same, with the days they are a backup on.
+export const onDayFilter = (trainerId: string) => `${supportFilter(trainerId)},backup_ids.cs.{${trainerId}}`;
 export const supportRole = (b: Who, trainerId: string) => SUPPORT_ROLES.find((r) => supportOf(b, r).includes(trainerId)) ?? null;
 
-// Names of the co-facilitators and shadowers on these days (trainer id -> name).
+// What someone does on a day they don't deliver, for its label ("Co-facilitating", "Shadowing", "Backup").
+export const helpingLabel = (b: Who, trainerId: string) => {
+  const role = supportRole(b, trainerId);
+  return role ? SUPPORT[role].badge : "Backup";
+};
+
+// Names of the co-facilitators, shadowers and backups on these days (trainer id -> name).
 export async function supportNames(rows: Who[]) {
-  const ids = [...new Set(rows.flatMap(helpers))];
+  const ids = [...new Set(rows.flatMap((r) => [...helpers(r), ...backupIds(r)]))];
   if (!ids.length) return new Map<string, string>();
   const { data } = await db().from("trainers").select("id, full_name").in("id", ids);
   return new Map(((data ?? []) as { id: string; full_name: string }[]).map((t) => [t.id, t.full_name]));
@@ -25,10 +34,8 @@ export async function supportNames(rows: Who[]) {
 
 // "Co-facilitator" / "Shadowers" and the names, for each role the day has.
 export function supportLines(b: Who, names: Map<string, string>): [string, string][] {
-  return SUPPORT_ROLES.flatMap((role) => {
-    const ids = supportOf(b, role);
-    return ids.length ? [[ids.length > 1 ? `${SUPPORT[role].label}s` : SUPPORT[role].label, ids.map((id) => names.get(id) ?? "—").join(", ")] as [string, string]] : [];
-  });
+  const line = (label: string, ids: string[]): [string, string][] => (ids.length ? [[ids.length > 1 ? `${label}s` : label, ids.map((id) => names.get(id) ?? "—").join(", ")]] : []);
+  return [...SUPPORT_ROLES.flatMap((role) => line(SUPPORT[role].label, supportOf(b, role))), ...line("Backup trainer", backupIds(b))];
 }
 
 // A day that already happened (or was marked delivered): its co-facilitator and shadowers can still be put on
@@ -60,7 +67,7 @@ export async function shadowCounts(trainerId: string) {
   return { done: rows.filter((r) => r.status === "confirmed" && r.date < today).length, upcoming: rows.filter((r) => r.date >= today).length };
 }
 
-async function recipient(id: string) {
+export async function recipient(id: string) {
   const { data } = await db().from("trainers").select("full_name, email, user_id").eq("id", id).maybeSingle();
   const t = data as { full_name: string; email: string | null; user_id: string | null } | null;
   if (!t) return null;

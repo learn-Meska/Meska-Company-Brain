@@ -12,7 +12,7 @@ const WEEKDAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const dayLabel = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
 // Edit one training day.
-// Booking team (pickTrainer): whenever the date or time is filled in, every trainer not already booked at that moment is listed
+// Booking team (pickTrainer): whenever the date or time is filled in, every trainer is listed, those already booked at that moment last,
 // with their profile and their free slots that week, to keep the trainer or pick another one.
 // Growth: no trainer list. It only sees whether the assigned trainer can make the new date and time; if not, the
 // day goes back to Training Excellence to assign someone.
@@ -56,8 +56,10 @@ export function EditTrainingForm({
           else if ("trainers" in r && r.trainers) {
             const trainers = r.trainers;
             setList({ key, trainers, currentFree: r.currentFree });
-            // a picked trainer who isn't free at the new time can't stay picked
-            setPick((p) => (p === "keep" && !r.currentFree ? "none" : p !== "keep" && p !== "none" && p && !trainers.some((x) => x.id === p) ? "" : p));
+            // moving the day onto another training of its trainer: choose again. At its own time (assigned although
+            // booked), the trainer stays picked, so saving a new location never removes them
+            const moved = when.date !== b.date || when.start !== b.start || when.end !== b.end;
+            setPick((p) => (p === "keep" && !r.currentFree && moved ? "none" : p !== "keep" && p !== "none" && p && !trainers.some((x) => x.id === p) ? "" : p));
           }
         })
         .catch(() => live && setList({ key, error: offline }));
@@ -72,6 +74,8 @@ export function EditTrainingForm({
   const answer = free?.key === key ? free : null;
   const changedTime = when.date !== b.date || when.start !== b.start || when.end !== b.end;
   const others = loaded?.trainers?.filter((t) => !t.current) ?? [];
+  // picked although they are on another training then: the form says so, and the save is allowed
+  const pickedRow = loaded?.trainers?.find((t) => (pick === "keep" ? t.current : t.id === pick)) ?? null;
   const currentRow = loaded?.trainers?.find((t) => t.current) ?? null;
 
   async function save(fd: FormData) {
@@ -84,6 +88,7 @@ export function EditTrainingForm({
     <Form action={save} className="grid gap-3 sm:grid-cols-2">
       <input type="hidden" name="id" value={b.id} />
       <input type="hidden" name="trainer_id" value={pick || "keep"} />
+      <input type="hidden" name="force" value={pickedRow?.booked ? "1" : ""} />
       <p className="rounded-xl bg-ds-primary-soft px-3 py-2 text-sm text-ds-heading sm:col-span-2">
         Editing <b>Day {b.day_number}</b> of {b.program_name} · {dayLabel(b.date)}. Days are numbered in date order, so moving this day before or after another one renumbers them.
       </p>
@@ -125,7 +130,7 @@ export function EditTrainingForm({
       <div className="space-y-2 sm:col-span-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <label className="label mb-0">Trainer</label>
-          <span className="text-xs text-muted">Not booked at {changedTime ? "the new" : "this"} date and time · profile and free slots that week</span>
+          <span className="text-xs text-muted">Available first at {changedTime ? "the new" : "this"} date and time · profile and free slots that week</span>
         </div>
         {!ready ? (
           <p className="text-xs text-muted">Fill in the date and time to see the trainers.</p>
@@ -143,7 +148,10 @@ export function EditTrainingForm({
                   <Choice checked={pick === "keep"} onPick={() => setPick("keep")} title={`Keep ${current.name}`} hint="Still free at this date and time." />
                 )
               ) : (
-                <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn"><b>{current.name}</b> is already booked at this date and time. Choose another trainer or leave the day to assign later.</p>
+                <>
+                  <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn"><b>{current.name}</b> is already on another training at this date and time. You can still keep them, choose another trainer or leave the day to assign later.</p>
+                  {currentRow && <TrainerCard t={currentRow} label={`Keep ${current.name}`} checked={pick === "keep"} onPick={() => setPick("keep")} canViewProfiles={canViewProfiles} />}
+                </>
               )
             )}
             {others.length > 0 && <div className="pt-1 text-xs font-semibold uppercase tracking-wider text-muted">{current ? "Or switch to" : "Choose a trainer"} ({others.length})</div>}
@@ -153,11 +161,12 @@ export function EditTrainingForm({
               ))}
             </div>
             {!others.length && !(current && loaded.currentFree) && (
-              <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn">Every trainer is already booked at this date and time. Try another date or time.</p>
+              <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn">There are no other active trainers.</p>
             )}
             <Choice checked={pick === "none"} onPick={() => setPick("none")} title="Assign later" hint="The day goes back to “Needs a trainer”." />
           </div>
         )}
+        {pickedRow?.booked && <p className="rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn"><b>{pickedRow.full_name}</b> will be on two trainings at the same time.</p>}
         {pick && pick !== "keep" && pick !== "none" && <p className="text-xs text-muted">On save, the new trainer is emailed to confirm{current ? ` and ${current.name} is told they're off this day` : ""}.</p>}
         {pick === "keep" && current && changedTime && <p className="text-xs text-muted">On save, {current.name} is emailed the new date and time and asked to confirm it.</p>}
       </div>
@@ -188,7 +197,7 @@ function TrainerCard({ t, checked, onPick, canViewProfiles, label }: { t: EditTr
           <span className="flex flex-wrap items-center gap-1.5">
             <span className="text-sm font-semibold text-ds-heading">{label ?? t.full_name}</span>
             {t.current && <span className="badge bg-ice text-royal-deep">Current trainer</span>}
-            {!t.available && <span className="badge bg-warn-bg text-warn">Availability not added</span>}
+            {t.booked ? <span className="badge bg-bad-bg text-bad">Not available · on another training</span> : t.available ? <span className="badge bg-good-bg text-good">✓ Available</span> : <span className="badge bg-warn-bg text-warn">Not available</span>}
             {t.tier && <span className="badge" style={{ background: `${t.tier.color}22`, color: t.tier.color }}>{t.tier.name}</span>}
           </span>
           {t.title && <span className="block truncate text-xs text-muted">{t.title}</span>}

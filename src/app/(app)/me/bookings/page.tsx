@@ -7,8 +7,8 @@ import { db } from "@/lib/supabase";
 import { deliveryState, isReopened } from "@/lib/delivery";
 import { deliveryAnyTime } from "@/lib/feedback-mode";
 import { fmtDate, fmtTime, todayISO, trainerTitle } from "@/lib/format";
-import { SUPPORT } from "@/lib/phase";
-import { supportFilter, supportRole } from "@/lib/support";
+import { b2bWhere } from "@/lib/all-trainings";
+import { helpingLabel, onDayFilter, supportRole } from "@/lib/support";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 
 export default async function MyBookingsPage({ searchParams }: PageProps<"/me/bookings">) {
@@ -23,9 +23,9 @@ export default async function MyBookingsPage({ searchParams }: PageProps<"/me/bo
     .order("start_time", { ascending: false });
   const rows = (data ?? []) as BookingRow[];
   const today = todayISO();
-  // Upcoming days they co-facilitate or shadow: date, time, place and trainer, never the ticket.
+  // Upcoming days they co-facilitate, shadow or are a backup for (a backup never sees what could name the client): date, time, place and trainer, never the ticket.
   const { data: watch } = me.trainer_id
-    ? await db().from("bookings").select(BOOKING_SELECT).or(supportFilter(me.trainer_id)).in("status", ["needs_trainer", "awaiting_trainer", "confirmed"]).gte("date", today).order("date")
+    ? await db().from("bookings").select(BOOKING_SELECT).or(onDayFilter(me.trainer_id)).in("status", ["needs_trainer", "awaiting_trainer", "confirmed"]).gte("date", today).order("date")
     : { data: [] };
   const helping = (watch ?? []) as BookingRow[];
   const anyTime = await deliveryAnyTime();
@@ -78,13 +78,13 @@ export default async function MyBookingsPage({ searchParams }: PageProps<"/me/bo
       <div className="space-y-2">{upcoming.length ? upcoming.map((b) => <Item key={b.id} b={b} />) : <p className="card text-muted">{waiting.length ? "No confirmed trainings yet." : "No upcoming trainings."}</p>}</div>
       {helping.length > 0 && (
         <>
-          <h2 className="h2 pt-2">Co-facilitating and shadowing</h2>
+          <h2 className="h2 pt-2">Co-facilitating, shadowing and backup</h2>
           <div className="space-y-2">
             {helping.map((b) => (
               <div key={b.id} className="card">
-                <b>{trainerTitle(b)}</b> <span className="badge bg-ice text-royal-deep">{SUPPORT[supportRole(b, me.trainer_id!) ?? "shadower"].badge}</span>
+                <b>{supportRole(b, me.trainer_id) ? trainerTitle(b) : "B2B training"}</b> <span className="badge bg-ice text-royal-deep">{helpingLabel(b, me.trainer_id)}</span>
                 <div className="text-sm text-muted">{fmtDate(b.date)} · {fmtTime(b.start_time)} – {fmtTime(b.end_time)}</div>
-                <div className="text-xs text-faint">With {b.trainers?.full_name ?? "a trainer to be assigned"} · {b.location ?? "Location TBC"}</div>
+                <div className="text-xs text-faint">With {b.trainers?.full_name ?? "a trainer to be assigned"} · {supportRole(b, me.trainer_id) ? (b.location ?? "Location TBC") : b2bWhere(b)}</div>
               </div>
             ))}
           </div>

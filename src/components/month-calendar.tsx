@@ -8,6 +8,8 @@ import { SUPPORT, SUPPORT_ROLES, supportIds } from "@/lib/phase";
 import { FeedbackShare } from "@/components/feedback-share";
 import { offersB2CQr } from "@/lib/b2c-feedback";
 import type { GlanceCard } from "@/lib/all-trainings";
+import { GlanceCardView } from "@/components/glance-card";
+import { backupIds } from "@/lib/backup-rules";
 
 // A B2C session uploaded on /admin/b2c (table b2c_sessions), shown beside the bookings.
 export type B2CCard = {
@@ -24,11 +26,12 @@ export type B2CCard = {
   trainer_id: string | null;
   cofacilitator_id?: string | null;
   shadower_ids?: string[] | null;
+  backup_ids?: string[] | null;
   status: B2CStatus;
   delivered: boolean;
   format: string;
 };
-export const B2C_CARD_SELECT = "id, feedback_token, program, cohort, session, date, start_time, end_time, location, trainer_name, trainer_id, cofacilitator_id, shadower_ids, status, delivered, format";
+export const B2C_CARD_SELECT = "id, feedback_token, program, cohort, session, date, start_time, end_time, location, trainer_name, trainer_id, cofacilitator_id, shadower_ids, backup_ids, status, delivered, format";
 
 export const NOTE: Record<string, string> = {
   needs_trainer: "bg-[#FDE2EC] border-[#F4A9C4]",
@@ -37,9 +40,10 @@ export const NOTE: Record<string, string> = {
   pending_approval: "bg-[#FFE0CC] border-[#F5B48C]",
   delivered: "bg-[#D5F5E1] border-[#86D3A8]",
 };
-// The look-only cards of "All trainings".
+// The cards of "All trainings".
 const MINE = "bg-[#DCE8FF] border-[#2563EB]";
 const OTHERS = "bg-[#F6F9FF] border-[#C9D5EA]";
+const SAID = "bg-[#D5F5E1] border-[#1F9D5B]";
 // A day the trainer marked as delivered turns green, whatever its status.
 const noteFor = (b: BookingRow) => NOTE[b.finished_at ? "delivered" : b.status];
 
@@ -65,6 +69,11 @@ export function monthGrid(m: unknown) {
     prev: new Date(Date.UTC(y, mm - 2, 1)).toISOString().slice(0, 7),
     next: new Date(Date.UTC(y, mm, 1)).toISOString().slice(0, 7),
   };
+}
+
+function BackupLine({ ids, people }: { ids: string[]; people: Map<string, string> }) {
+  const names = ids.flatMap((id) => people.get(id) ?? []);
+  return names.length ? <div><b>Backup{names.length > 1 ? "s" : ""}:</b> {names.join(", ")}</div> : null;
 }
 
 function CardShell({ href, className, children }: { href: string | null; className: string; children: ReactNode }) {
@@ -130,7 +139,7 @@ export function MonthCalendar({
   helping?: Map<string, string>;
   // ids of the days and B2C sessions with a video shooting booked
   shooting?: Set<string>;
-  // "All trainings" on a trainer's calendar: look-only cards, shown instead of bookings and sessions
+  // "All trainings" on a trainer's calendar: its own cards, shown instead of bookings and sessions
   glance?: GlanceCard[];
 }) {
   const byDay = new Map<string, BookingRow[]>();
@@ -164,6 +173,8 @@ export function MonthCalendar({
           <>
             <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${MINE}`} /> Yours (details in My trainings)</span>
             <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${OTHERS}`} /> Other trainings</span>
+            <span className="flex items-center gap-1.5"><i className={`h-3 w-3 rounded border ${SAID}`} /> You said you&apos;re available</span>
+            <span className="font-medium text-ds-heading">Press a training to say you&apos;re available for it.</span>
           </>
         ) : (
           <>
@@ -199,18 +210,7 @@ export function MonthCalendar({
                   )}
                 </div>
                 <div className="space-y-1.5">
-                  {glanceByDay.get(date)?.map((c) => (
-                    <div key={c.id} className={`rounded-sm border px-1.5 py-1 text-center text-[10.5px] leading-tight shadow-[1px_2px_3px_rgba(0,0,0,.12)] ${c.mine ? MINE : OTHERS}`}>
-                      <div className="mb-0.5 flex flex-wrap justify-center gap-1">
-                        <span className={`rounded-full px-1.5 py-px text-[9px] font-bold tracking-wide text-white ${c.kind === "B2C" ? "bg-[#7C3AED]" : "bg-navy"}`}>{c.kind}</span>
-                        {c.mine && <span className="rounded-full bg-blue px-1.5 py-px text-[9px] font-bold tracking-wide text-white">Yours</span>}
-                      </div>
-                      <div className="break-words font-semibold">{c.title}</div>
-                      <div><b>Trainer:</b> {c.trainer}</div>
-                      <div><b>Time:</b> {fmtTime(c.start_time)} - {fmtTime(c.end_time)}</div>
-                      <div className="break-words"><b>Location:</b> {c.where}</div>
-                    </div>
-                  ))}
+                  {glanceByDay.get(date)?.map((c) => <GlanceCardView key={c.id} c={c} className={c.said ? SAID : c.mine ? MINE : OTHERS} />)}
                   {items.map((b) => (
                     <CardShell key={b.id} href={href(b)} className={`block rounded-sm border px-1.5 py-1 text-center text-[10.5px] leading-tight shadow-[1px_2px_3px_rgba(0,0,0,.12)] ${noteFor(b)}`}>
                       {helping?.has(b.id) && <div className="mb-0.5"><span className="rounded-full bg-[#0E7490] px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-white">{helping.get(b.id)}</span></div>}
@@ -227,6 +227,7 @@ export function MonthCalendar({
                           // on their own calendar the label above already says what they do
                           return names.length && helping?.get(b.id) !== SUPPORT[r].badge ? <div key={r}><b>{SUPPORT[r].label}{names.length > 1 ? "s" : ""}:</b> {names.join(", ")}</div> : null;
                         })}
+                      {people && <BackupLine ids={backupIds(b)} people={people} />}
                       <div><b>Time:</b> {fmtTime(b.start_time)} - {fmtTime(b.end_time)}</div>
                       <div className="truncate"><b>Location:</b> {b.location ?? ""}</div>
                     </CardShell>
@@ -254,6 +255,7 @@ export function MonthCalendar({
                           const names = supportIds(x, r).flatMap((id) => people.get(id) ?? []);
                           return names.length && helping?.get(x.id) !== SUPPORT[r].badge ? <div key={r}><b>{SUPPORT[r].label}{names.length > 1 ? "s" : ""}:</b> {names.join(", ")}</div> : null;
                         })}
+                      {people && <BackupLine ids={backupIds(x)} people={people} />}
                       <div><b>Time:</b> {fmtTime(x.start_time)} - {fmtTime(x.end_time)}</div>
                       <div className="truncate"><b>Location:</b> {x.location ?? (x.format === "online" ? "Online" : "")}</div>
                       {/* a card that opens its ticket has the QR code there (a link can't hold another link) */}

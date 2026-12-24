@@ -6,8 +6,8 @@ import { requireTrainer } from "@/lib/auth";
 import { db } from "@/lib/supabase";
 import { b2cHref } from "@/lib/b2c-ticket";
 import { trainerTitle } from "@/lib/format";
-import { SUPPORT } from "@/lib/phase";
-import { supportFilter, supportNames, supportRole } from "@/lib/support";
+import { b2bWhere } from "@/lib/all-trainings";
+import { helpingLabel, onDayFilter, supportNames, supportRole } from "@/lib/support";
 import { BOOKING_SELECT, type BookingRow } from "@/lib/notify";
 
 export default async function MyCalendarPage({ searchParams }: PageProps<"/me/calendar">) {
@@ -33,19 +33,21 @@ export default async function MyCalendarPage({ searchParams }: PageProps<"/me/ca
     .gte("date", grid.from)
     .lte("date", grid.to)
     .order("start_time");
-  // the days they co-facilitate or shadow: shown, never opened (the ticket is the trainer's)
+  // the days they co-facilitate, shadow or are a backup for: shown, never opened (the ticket is the trainer's)
   const { data: helped } = me.trainer_id
-    ? await db().from("bookings").select(BOOKING_SELECT).or(supportFilter(me.trainer_id)).in("status", ["needs_trainer", "awaiting_trainer", "confirmed"]).gte("date", grid.from).lte("date", grid.to).order("start_time")
+    ? await db().from("bookings").select(BOOKING_SELECT).or(onDayFilter(me.trainer_id)).in("status", ["needs_trainer", "awaiting_trainer", "confirmed"]).gte("date", grid.from).lte("date", grid.to).order("start_time")
     : { data: [] };
-  // B2C sessions they co-facilitate or shadow: shown with a label, never opened
+  // B2C sessions they co-facilitate, shadow or are a backup for: shown with a label, never opened
   const { data: b2cHelped } = me.trainer_id
-    ? await db().from("b2c_sessions").select(B2C_CARD_SELECT).or(supportFilter(me.trainer_id)).in("status", ["needs_trainer", "awaiting_trainer", "confirmed"]).gte("date", grid.from).lte("date", grid.to).order("start_time")
+    ? await db().from("b2c_sessions").select(B2C_CARD_SELECT).or(onDayFilter(me.trainer_id)).in("status", ["needs_trainer", "awaiting_trainer", "confirmed"]).gte("date", grid.from).lte("date", grid.to).order("start_time")
     : { data: [] };
   const b2cWatch = (b2cHelped ?? []) as B2CCard[];
   const own = (data ?? []) as BookingRow[];
-  const watch = (helped ?? []) as BookingRow[];
+  // a backup who has no other role sees neither the program name nor the written location: they often name the client
+  const backupOnly = new Set(((helped ?? []) as BookingRow[]).filter((b) => !supportRole(b, me.trainer_id)).map((b) => b.id));
+  const watch = ((helped ?? []) as BookingRow[]).map((b) => (backupOnly.has(b.id) ? { ...b, location: b2bWhere(b) } : b));
   // day id -> what they do there
-  const helping = new Map([...watch, ...b2cWatch].map((b) => [b.id, SUPPORT[supportRole(b, me.trainer_id!) ?? "shadower"].badge as string]));
+  const helping = new Map([...watch, ...b2cWatch].map((b) => [b.id, helpingLabel(b, me.trainer_id) as string]));
   return (
     <MonthCalendar
       grid={grid}
@@ -54,7 +56,7 @@ export default async function MyCalendarPage({ searchParams }: PageProps<"/me/ca
       href={(b) => (helping.has(b.id) ? null : `/me/bookings/${b.id}`)}
       helping={helping}
       people={await supportNames([...own, ...watch, ...b2cWatch])}
-      title={(b) => trainerTitle(b)}
+      title={(b) => (backupOnly.has(b.id) ? "B2B training" : trainerTitle(b))}
       showTrainer={false}
       sessionHref={(x) => b2cHref(me, x)}
       sessions={[...((b2c ?? []) as B2CCard[]), ...b2cWatch.filter((x) => x.trainer_id !== me.trainer_id)]}
